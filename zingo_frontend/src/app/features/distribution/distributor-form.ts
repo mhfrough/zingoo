@@ -258,32 +258,39 @@ export class DistributorForm extends FormModal {
   });
   protected statusHint = computed(() => STATUSES.find((s) => s.value === this.value().status)?.hint ?? '');
 
-  /** areas other distributors hold that this one may not take */
-  private blocked = computed<Area[]>(() => {
+  /** areas other distributors hold that this one may not take, with who holds them and why */
+  private blocked = computed<{ area: Area; reason: string }[]>(() => {
     const me = this.distributor()?.id;
     const exclusive = this.value().exclusive === 'true';
     return this.others()
       .filter((d) => d.id !== me && d.status !== 'Permanent suspend' && (exclusive || d.exclusive))
-      .flatMap((d) => areasOf(d));
+      .flatMap((d) => areasOf(d).map((area) => ({ area, reason: d.exclusive ? `Exclusive to ${d.name}` : `${d.name} sells here` })));
   });
-  /** an option is hidden when another distributor's area already holds it (a wider option stays, to narrow down inside it) */
-  private free = (a: Area) => !this.blocked().some((b) => holds(b, a));
+  /**
+   * An area another distributor already holds stays in the list but cannot be picked, with who holds it as its
+   * second line (it used to disappear, which looked like a missing province). A wider area stays pickable, to
+   * narrow down inside it.
+   */
+  private mark = (o: SelectOption<string>, a: Area): SelectOption<string> => {
+    const hit = this.blocked().find((b) => holds(b.area, a));
+    return hit ? { ...o, disabled: true, sub: hit.reason } : o;
+  };
 
   protected provinceOptions = computed<SelectOption<string>[]>(() =>
-    this.places.provinces().filter((o) => this.free({ level: 'P', province: o.value, district: '', name: o.value })));
+    this.places.provinces().map((o) => this.mark(o, { level: 'P', province: o.value, district: '', name: o.value })));
   protected districtOptions = computed<SelectOption<string>[]>(() =>
-    this.places.districtsIn(this.value().provinces ?? []).filter((o) => {
+    this.places.districtsIn(this.value().provinces ?? []).map((o) => {
       const k = splitKey(o.value);
-      return this.free({ level: 'D', province: k.province, district: k.name, name: k.name });
+      return this.mark(o, { level: 'D', province: k.province, district: k.name, name: k.name });
     }));
   protected cityOptions = computed<SelectOption<string>[]>(() =>
     // cities come from the provinces only: an optional district never hides a city
-    ((this.value().provinces ?? []).length ? this.places.citiesIn(this.value().provinces ?? [], []) : []).filter((o) => {
+    ((this.value().provinces ?? []).length ? this.places.citiesIn(this.value().provinces ?? [], []) : []).map((o) => {
       const k = splitKey(o.value);
-      return this.free({ level: 'C', province: k.province, district: this.places.districtOf(k.province, k.name) ?? '', name: k.name });
+      return this.mark(o, { level: 'C', province: k.province, district: this.places.districtOf(k.province, k.name) ?? '', name: k.name });
     }));
   protected countryList = computed<SelectOption<string>[]>(() =>
-    countryOptions().filter((o) => this.free({ level: 'N', province: '', district: '', name: o.value })));
+    countryOptions().map((o) => this.mark(o, { level: 'N', province: '', district: '', name: o.value })));
 
   constructor() {
     super();

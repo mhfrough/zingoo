@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, forwardRef, input, signal } from '@angular/core';
-import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, computed, forwardRef, input, signal, viewChild } from '@angular/core';
+import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 import { Select, SelectOption } from './select';
 
 /**
@@ -17,7 +17,7 @@ import { Select, SelectOption } from './select';
 @Component({
   selector: 'app-multi-select',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, Select],
+  imports: [Select],
   providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => MultiSelect), multi: true }],
   styles: `
     :host {
@@ -60,7 +60,7 @@ import { Select, SelectOption } from './select';
   `,
   template: `
     @if (!disabled()) {
-      <app-select [options]="remaining()" [ngModel]="null" (ngModelChange)="add($event)" [placeholder]="placeholder()"
+      <app-select #picker [options]="remaining()" (valueChange)="add($any($event))" [placeholder]="placeholder()"
         [ariaLabel]="ariaLabel()" [clearable]="false" />
     }
     @if (value().length) {
@@ -80,6 +80,8 @@ export class MultiSelect implements ControlValueAccessor {
   readonly ariaLabel = input<string>();
 
   protected value = signal<string[]>([]);
+  /** the picker: emptied after every pick (and on a form reset), so it never shows a value that is not chosen */
+  private picker = viewChild<Select>('picker');
   protected disabled = signal(false);
   private onChange: (v: string[]) => void = () => undefined;
   private onTouched: () => void = () => undefined;
@@ -95,6 +97,7 @@ export class MultiSelect implements ControlValueAccessor {
   }
 
   protected add(v: string | null) {
+    this.picker()?.reset();
     if (!v || this.value().includes(v)) return;
     this.set([...this.value(), v]);
   }
@@ -110,6 +113,7 @@ export class MultiSelect implements ControlValueAccessor {
   }
 
   writeValue(v: unknown) {
+    this.picker()?.reset();
     this.value.set(Array.isArray(v) ? v.map(String) : []);
   }
 

@@ -89,11 +89,12 @@ const STATUSES: { value: Distributor['status']; hint: string }[] = [
           <app-field label="Provinces" hint="Pick one or more first">
             <app-multi-select formControlName="provinces" [options]="provinceOptions()" placeholder="Add a province" />
           </app-field>
+          <!-- province, then district (optional: the district list is not complete), then city -->
+          <app-field label="Districts (optional)" hint="Only when the distributor covers whole districts. Skip it if the district is not listed">
+            <app-multi-select formControlName="districts" [options]="districtOptions()" placeholder="Add a district" />
+          </app-field>
           <app-field label="Cities" [hint]="(value().provinces ?? []).length ? 'Cities of the chosen provinces' : 'Pick a province to see its cities'">
             <app-multi-select formControlName="cities" [options]="cityOptions()" placeholder="Add a city" />
-          </app-field>
-          <app-field label="Districts (optional)" hint="Only when the distributor covers whole districts. Each city's district is filled in for you">
-            <app-multi-select formControlName="districts" [options]="districtOptions()" placeholder="Add a district" />
           </app-field>
         }
         @if (international()) {

@@ -279,6 +279,12 @@ export class Select implements ControlValueAccessor, AfterViewInit {
     this.trigger().nativeElement.focus();
   }
 
+  /** back to nothing chosen, without telling anyone (a picker that hands its choice on, like app-multi-select) */
+  reset() {
+    this.value.set(null);
+    this.cdr.markForCheck();
+  }
+
   // ── open / close ──
   protected toggle() {
     if (this.open()) this.closeList();

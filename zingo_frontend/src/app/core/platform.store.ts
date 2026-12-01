@@ -28,7 +28,7 @@ export interface Identity {
   logoId: string | null;
   role: string;
   /** the primary company, which issues the documents (null when there is none) */
-  issuer: { name: string; logoId: string | null } | null;
+  issuer: { name: string; logoId: string | null; lines?: string[] } | null;
 }
 
 /**
@@ -68,6 +68,7 @@ export class PlatformStore {
         company: issuer?.name ?? this.platform().name,
         logo: logoUrl(issuer?.logoId) ?? this.platformLogo(),
         footer: this.footer(),
+        lines: issuer?.lines ?? [],
       });
     });
   }

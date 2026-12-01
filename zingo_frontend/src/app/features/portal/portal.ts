@@ -33,7 +33,7 @@ import { ReceiptForm } from './receipt-form';
 import { RequestForm } from './request-form';
 import { IntlPortal } from './intl-portal';
 import { OrderLedger, OrderPay, daysTone } from './order-money';
-import { printVoucher } from '../../shared/print';
+import { issuerLines, printVoucher } from '../../shared/print';
 import { invoiceStamp } from '../factory/vouchers';
 
 const STATUS_TONE: Record<string, Tone> = {
@@ -284,9 +284,9 @@ export class Portal {
           note: `Goods received${o.receivedDate ? ` on ${fmtDate(o.receivedDate)}` : ''}, at the agreed distributor price. Payment is due ${o.creditDays ? `${o.creditDays} days after receipt` : 'on receipt'}.`,
           signatures: ['Issued by (Zen Foods)', 'Received by (distributor)'],
           invoice: {
-            from: { name: this.store.settings()?.companyName ?? 'Zen Foods' },
+            from: { name: this.store.settings()?.companyName ?? 'Zen Foods', lines: issuerLines() },
             to: { name: d?.name ?? 'Distributor', lines: [d?.region ?? ''] },
-            meta: [['Order date', fmtDate(o.date)], ['Received', o.receivedDate ? fmtDate(o.receivedDate) : '-'], ['Due date', o.dueDate ? fmtDate(o.dueDate) : 'On receipt'], ['Order', o.orderRef]],
+            meta: [['Date Issue', o.receivedDate ? fmtDate(o.receivedDate) : fmtDate(o.date)], ['Due Date', o.dueDate ? fmtDate(o.dueDate) : 'On receipt'], ['Order date', fmtDate(o.date)], ['Order', o.orderRef]],
             totals: [
               { label: 'Goods received', value: fmtMoney(o.receivedValue) },
               ...(credit > 0.009 ? [{ label: 'Less damage credit', value: '− ' + fmtMoney(credit) }] : []),

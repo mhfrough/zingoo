@@ -1,7 +1,7 @@
 /**
  * Printable vouchers (production order, payment request, sales invoice, income invoice, bill).
  * The voucher is written into a hidden frame and the browser's print dialog opens on it, so nothing pops up
- * and the user can print it or save it as a PDF. Plain HTML with its own small style sheet, light colours only.
+ * and the user can print it or save it as a PDF. One A4 layout for all of them (see PAGE_CSS), black on white in print.
  */
 
 import { isRich, richToPlain } from '../ui/rich-text';
@@ -47,128 +47,147 @@ export interface InvoiceParts {
 }
 
 /** who issues the documents (the signed-in party, else the platform), set by PlatformStore */
-let brand: { company: string; logo: string | null; footer: string } = { company: 'Zingoo', logo: null, footer: '' };
-export function setVoucherBrand(b: { company: string; logo: string | null; footer: string }) {
+let brand: { company: string; logo: string | null; footer: string; lines?: string[] } = { company: 'Zingoo', logo: null, footer: '' };
+export function setVoucherBrand(b: { company: string; logo: string | null; footer: string; lines?: string[] }) {
   brand = b;
 }
+
+/** the issuing company's address, phone, e-mail and tax number, for "Billed by" / "Billed to" */
+export const issuerLines = (): string[] => brand.lines ?? [];
+export const issuerName = (): string => brand.company;
 
 /** escapes text for the page; a note written in the rich-text editor prints as its plain text */
 const esc = (s: unknown) =>
   (isRich(String(s ?? '')) ? richToPlain(String(s)).replace(/\s*\n\s*/g, ' · ') : String(s ?? ''))
     .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-/** an invoice or bill as a complete A4 page */
-function invoiceHtml(v: Voucher, inv: InvoiceParts): string {
-  const party = (label: string, p: { name: string; lines?: string[] }) =>
-    `<div class="party"><span>${esc(label)}</span><strong>${esc(p.name)}</strong>${(p.lines ?? []).filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('')}</div>`;
-  const tone = /^PAID/.test(inv.status) ? 'ok' : /OVERDUE|REJECT/.test(inv.status) ? 'bad' : /PART/.test(inv.status) ? 'part' : 'open';
-  const rows = (t: { head: string[]; rows: string[][] }, cls = 'items') =>
-    `<table class="${cls}"><thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-<tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-  const cols = Math.min(4, Math.max(1, inv.meta.length));
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.title)} ${esc(v.ref)}</title>
-<style>
-  @page { size: A4; margin: 14mm; }
+/**
+ * One look for every printed document (invoice, bill, order and dispatch vouchers): a white A4 page with the title and
+ * number at the top, the two parties side by side, the dates, the items in a soft rounded table with the totals under
+ * it, a note box, and the payment details and signatures at the foot. On screen it sits on a grey desk like a sheet of
+ * paper; printed or saved as PDF it is plain black on white, rows never split across pages and the table head repeats.
+ */
+const PAGE_CSS = `
+  @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { font: 12.5px/1.5 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; color: #141f33; max-width: 760px; margin: 0 auto; font-variant-numeric: tabular-nums; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-bottom: 14px; border-bottom: 3px solid #c9480c; }
-  .brand { display: flex; align-items: center; gap: 10px; }
-  .brand img { inline-size: 48px; block-size: 48px; object-fit: contain; }
-  .brand strong { font-size: 17px; }
-  .title { text-align: right; }
-  .title h1 { margin: 0; font-size: 26px; letter-spacing: .06em; text-transform: uppercase; color: #c9480c; }
-  .title .ref { font-size: 14px; font-weight: 700; }
-  .stamp { display: inline-block; margin-top: 6px; padding: 3px 10px; border: 2px solid; border-radius: 4px; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
-  .stamp.ok { color: #0c6554; } .stamp.part { color: #854e00; } .stamp.bad { color: #9c2639; } .stamp.open { color: #35415a; }
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 18px 0 12px; }
-  .party { padding: 10px 12px; border: 1px solid #d5dbe6; border-radius: 6px; }
-  .party span, .payto span { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #5f6c82; }
-  .party strong { display: block; font-size: 14px; margin: 2px 0; }
-  .party div { color: #4a566b; }
-  .meta { display: grid; grid-template-columns: repeat(${cols}, 1fr); gap: 1px; margin-bottom: 16px; background: #d5dbe6; border: 1px solid #d5dbe6; border-radius: 6px; overflow: hidden; }
-  .meta div { padding: 7px 10px; background: #f7f8fb; }
-  .meta span { display: block; font-size: 10.5px; color: #5f6c82; }
-  .meta b { font-size: 12.5px; }
-  .items { width: 100%; border-collapse: collapse; }
-  .items th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: #fff; background: #19294a; padding: 7px 8px; }
-  .items td { padding: 7px 8px; border-bottom: 1px solid #e5e9f0; }
-  .items tbody tr:nth-child(even) td { background: #f7f8fb; }
-  .items td:not(:first-child), .items th:not(:first-child) { text-align: right; white-space: nowrap; }
-  .items.small th { background: #f0f3f8; color: #4a566b; }
-  .sum { display: grid; grid-template-columns: 1fr 300px; gap: 24px; margin-top: 14px; align-items: start; }
-  .totals { border: 1px solid #d5dbe6; border-radius: 6px; overflow: hidden; }
-  .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-bottom: 1px solid #e5e9f0; }
-  .totals div.strong { font-weight: 700; font-size: 13.5px; }
-  .totals div.paid { color: #0c6554; }
-  .totals div.due { background: #c9480c; color: #fff; font-weight: 800; font-size: 15px; border-bottom: 0; }
-  .payto { padding: 10px 12px; border: 1px dashed #bcc5d3; border-radius: 6px; }
-  .payto span { margin-bottom: 4px; }
-  h3 { margin: 20px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #5f6c82; }
-  .note { color: #4a566b; font-size: 11.5px; margin-top: 16px; }
-  .signs { display: flex; gap: 24px; margin-top: 44px; }
-  .signs div { flex: 1; border-top: 1px solid #141f33; padding-top: 6px; font-size: 11px; color: #5f6c82; }
-  .signs b { display: block; color: #141f33; font-size: 12px; }
-  footer { margin-top: 28px; padding-top: 6px; border-top: 1px solid #e5e9f0; color: #5f6c82; font-size: 10px; text-align: center; }
-</style></head><body>
-<div class="top">
-  <div class="brand">${brand.logo && (!v.company || v.company === brand.company) ? `<img src="${esc(brand.logo)}" alt="">` : ''}<strong>${esc(v.company ?? brand.company)}</strong></div>
-  <div class="title"><h1>${esc(v.title)}</h1><div class="ref">No. ${esc(v.ref)}</div><span class="stamp ${tone}">${esc(inv.status)}</span></div>
-</div>
-<div class="parties">${party('From', inv.from)}${party('Bill to', inv.to)}</div>
-<div class="meta">${inv.meta.map(([k, val]) => `<div><span>${esc(k)}</span><b>${esc(val)}</b></div>`).join('')}</div>
-${v.table ? rows(v.table) : ''}
-<div class="sum">
-  <div>${inv.payTo?.length ? `<div class="payto"><span>Pay to</span>${inv.payTo.map((l) => `<div>${esc(l)}</div>`).join('')}</div>` : ''}</div>
-  <div class="totals">
-    ${inv.totals.map((t) => `<div class="${t.strong ? 'strong' : ''}"><span>${esc(t.label)}</span><span>${esc(t.value)}</span></div>`).join('')}
-    <div class="paid"><span>Paid</span><span>${esc(inv.paid)}</span></div>
-    <div class="due"><span>Balance due</span><span>${esc(inv.balance)}</span></div>
-  </div>
-</div>
-${inv.payments?.rows.length ? `<h3>Payments received</h3>${rows(inv.payments, 'items small')}` : ''}
-${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}
-${v.signatures?.length ? `<div class="signs">${v.signatures.map((s) => `<div><b>${esc(s)}</b>Name, signature and date</div>`).join('')}</div>` : ''}
-${brand.footer ? `<footer>${esc(brand.footer)}</footer>` : ''}
-</body></html>`;
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #eef1f5; }
+  body { margin: 0; padding: 24px 12px; font: 12.5px/1.5 Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #111827; font-variant-numeric: tabular-nums; }
+  .sheet { max-width: 186mm; margin: 0 auto; padding: 34px 38px 30px; background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; box-shadow: 0 10px 30px rgb(17 24 39 / .08); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 26px; }
+  .head h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; line-height: 1.1; }
+  .num { margin-top: 6px; color: #6b7280; font-size: 12.5px; }
+  .num b { margin-left: 10px; color: #374151; font-weight: 600; }
+  .status { display: inline-block; margin-left: 10px; padding: 1px 9px; border: 1px solid currentColor; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; vertical-align: 1px; }
+  .s-ok { color: #047857; } .s-part { color: #b45309; } .s-bad { color: #b91c1c; } .s-open { color: #4b5563; }
+  .brand { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: right; color: #374151; font-weight: 600; }
+  .brand img { inline-size: 54px; block-size: 54px; object-fit: contain; border-radius: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 32px; margin-bottom: 22px; }
+  .lbl { display: block; margin-bottom: 3px; color: #6b7280; font-size: 11.5px; }
+  .val { display: block; font-weight: 700; font-size: 13px; }
+  .sub { display: block; color: #6b7280; font-size: 11.5px; }
+  h2 { margin: 6px 0 10px; color: #374151; font-size: 12.5px; font-weight: 500; }
+  .box { border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; margin-bottom: 18px; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th { padding: 9px 14px; background: #f3f4f6; color: #374151; font-size: 11.5px; font-weight: 600; text-align: left; }
+  td { padding: 9px 14px; border-top: 1px solid #f0f1f3; }
+  th:not(:first-child), td:not(:first-child) { text-align: right; white-space: nowrap; }
+  tfoot td { border-top: 1px solid #e5e7eb; font-weight: 700; }
+  .totals { border-top: 1px solid #e5e7eb; padding: 6px 14px 10px; break-inside: avoid; }
+  .totals div { display: flex; justify-content: space-between; gap: 16px; padding: 5px 0 5px 45%; }
+  .totals .strong { font-weight: 700; }
+  .totals .paid { color: #047857; }
+  .totals .grand { margin-top: 4px; padding-top: 9px; border-top: 1px solid #e5e7eb; font-size: 14px; font-weight: 800; }
+  .note { margin: 0 0 18px; padding: 9px 14px; border: 1px solid #e5e7eb; border-radius: 10px; color: #4b5563; font-size: 11.5px; break-inside: avoid; }
+  .small th, .small td { padding: 7px 14px; font-size: 11.5px; }
+  .foot { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; margin-top: 30px; break-inside: avoid; }
+  .foot .val { margin-bottom: 2px; }
+  .signs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 26px; }
+  .sign { min-width: 150px; text-align: center; }
+  .sign .line { height: 38px; border-bottom: 1px solid #9ca3af; margin-bottom: 6px; }
+  .sign b { display: block; font-size: 11.5px; }
+  .sign span { color: #6b7280; font-size: 10.5px; }
+  .signs.wide { justify-content: space-between; margin-top: 34px; }
+  .signs.wide .sign { flex: 1; }
+  .legal { margin-top: 22px; padding-top: 8px; border-top: 1px solid #f0f1f3; color: #9ca3af; font-size: 10px; text-align: center; }
+  @media print {
+    html, body { background: #fff; }
+    body { padding: 0; }
+    .sheet { max-width: none; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+  }
+`;
+
+/** page shell: the fonts, the style sheet and the white sheet */
+const page = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<style>${PAGE_CSS}</style></head><body><div class="sheet">${body}</div></body></html>`;
+
+/** title, number (and status) on the left; the issuer's logo and name on the right */
+function head(v: Voucher, numberLabel: string, status?: string) {
+  const tone = !status ? '' : /^PAID/.test(status) ? 's-ok' : /OVERDUE|REJECT/.test(status) ? 's-bad' : /PART/.test(status) ? 's-part' : 's-open';
+  const issuer = v.company ?? brand.company;
+  const logo = brand.logo && (!v.company || v.company === brand.company) ? `<img src="${esc(brand.logo)}" alt="">` : '';
+  return `<header class="head">
+  <div><h1>${esc(v.title)}</h1><div class="num">${esc(numberLabel)}<b>#${esc(v.ref)}</b>${status ? `<span class="status ${tone}">${esc(status)}</span>` : ''}</div></div>
+  <div class="brand">${logo}<span>${esc(issuer)}</span></div>
+</header>`;
 }
 
-/** the voucher as a complete HTML page */
+/** a label with its value (and smaller lines under it) */
+const field = (label: string, value: string, lines: string[] = []) =>
+  `<div><span class="lbl">${esc(label)}</span><span class="val">${esc(value)}</span>${lines.filter(Boolean).map((l) => `<span class="sub">${esc(l)}</span>`).join('')}</div>`;
+
+const tableHtml = (t: { head: string[]; rows: string[][]; foot?: string[] }, cls = '') =>
+  `<table class="${cls}"><thead><tr>${t.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+<tbody>${t.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
+${t.foot ? `<tfoot><tr>${t.foot.map((c) => `<td>${esc(c)}</td>`).join('')}</tr></tfoot>` : ''}</table>`;
+
+const signBox = (s: string) => `<div class="sign"><div class="line"></div><b>${esc(s)}</b><span>Name, signature and date</span></div>`;
+
+const legal = () => (brand.footer ? `<div class="legal">${esc(brand.footer)}</div>` : '');
+
+/** an invoice or bill */
+function invoiceHtml(v: Voucher, inv: InvoiceParts): string {
+  const isBill = /bill/i.test(v.title);
+  const [issued, due, ...rest] = inv.meta;
+  const totals = [
+    ...inv.totals.map((t) => `<div class="${t.strong ? 'strong' : ''}"><span>${esc(t.label)}</span><span>${esc(t.value)}</span></div>`),
+    `<div class="paid"><span>Paid</span><span>${esc(inv.paid)}</span></div>`,
+    `<div class="grand"><span>Balance due</span><span>${esc(inv.balance)}</span></div>`,
+  ].join('');
+  const body = `${head(v, isBill ? 'Bill Number' : 'Invoice Number', inv.status)}
+<section class="grid2">${field('Billed by:', inv.from.name, inv.from.lines)}${field('Billed to:', inv.to.name, inv.to.lines)}</section>
+<section class="grid2">
+  ${issued ? field(issued[0].replace(/^Invoice date$/, 'Date Issue') + ':', issued[1]) : ''}
+  ${due ? field(due[0] + ':', due[1]) : ''}
+  ${rest.map(([k, val]) => field(k + ':', val)).join('')}
+</section>
+<h2>${isBill ? 'Bill items:' : 'Invoice Items/Service:'}</h2>
+<div class="box">${v.table ? tableHtml(v.table) : ''}<div class="totals">${totals}</div></div>
+${v.note ? `<p class="note">Note: ${esc(v.note)}</p>` : ''}
+${inv.payments?.rows.length ? `<h2>Payments received:</h2><div class="box">${tableHtml(inv.payments, 'small')}</div>` : ''}
+<footer class="foot">
+  <div>${inv.payTo?.length
+    ? `<span class="val">Payment Method</span><span class="sub">Bank transfer</span>${inv.payTo.map((l) => `<span class="sub">${esc(l)}</span>`).join('')}`
+    : ''}</div>
+  <div class="signs">${(v.signatures ?? []).map(signBox).join('')}</div>
+</footer>
+${legal()}`;
+  return page(`${v.title} ${v.ref}`, body);
+}
+
+/** the voucher (or invoice) as a complete HTML page */
 export function voucherHtml(v: Voucher): string {
   if (v.invoice) return invoiceHtml(v, v.invoice);
-  const table = v.table
-    ? `<table class="items"><thead><tr>${v.table.head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-<tbody>${v.table.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>
-${v.table.foot ? `<tfoot><tr>${v.table.foot.map((c) => `<td>${esc(c)}</td>`).join('')}</tr></tfoot>` : ''}</table>`
-    : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.title)} ${esc(v.ref)}</title>
-<style>
-  @page { margin: 16mm; }
-  body { font: 13px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0c1727; max-width: 720px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #0c1727; padding-bottom: 8px; margin-bottom: 16px; }
-  header strong { font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
-  header img { inline-size: 36px; block-size: 36px; object-fit: contain; }
-  footer { margin-top: 32px; padding-top: 6px; border-top: 1px solid #dde3ec; color: #556070; font-size: 10px; text-align: center; }
-  h1 { font-size: 20px; margin: 0; }
-  .facts { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
-  .facts td { padding: 5px 0; border-bottom: 1px solid #dde3ec; vertical-align: top; }
-  .facts td:first-child { color: #556070; width: 38%; }
-  .items { width: 100%; border-collapse: collapse; }
-  .items th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #556070; border-bottom: 1px solid #0c1727; padding: 6px 4px; }
-  .items td { padding: 6px 4px; border-bottom: 1px solid #dde3ec; font-variant-numeric: tabular-nums; }
-  .items td:not(:first-child), .items th:not(:first-child) { text-align: right; }
-  .items tfoot td { font-weight: 600; border-top: 1px solid #0c1727; border-bottom: 0; }
-  .note { color: #556070; font-size: 11px; margin-top: 24px; }
-  .signs { display: flex; gap: 24px; margin-top: 48px; }
-  .signs div { flex: 1; border-top: 1px solid #0c1727; padding-top: 6px; font-size: 11px; color: #556070; }
-  .signs b { display: block; color: #0c1727; font-size: 12px; }
-</style></head><body>
-<header><strong>${brand.logo ? `<img src="${esc(brand.logo)}" alt="">` : ''}${esc(v.company ?? brand.company)}</strong><h1>${esc(v.title)} · ${esc(v.ref)}</h1></header>
-<table class="facts">${v.facts.map(([k, val]) => `<tr><td>${esc(k)}</td><td>${esc(val)}</td></tr>`).join('')}</table>
-${table}
-${v.note ? `<p class="note">${esc(v.note)}</p>` : ''}
-${v.signatures?.length ? `<div class="signs">${v.signatures.map((s) => `<div><b>${esc(s)}</b>Name, signature and date</div>`).join('')}</div>` : ''}
-${brand.footer ? `<footer>${esc(brand.footer)}</footer>` : ''}
-</body></html>`;
+  const body = `${head(v, 'Number')}
+${v.facts.length ? `<section class="grid2">${v.facts.map(([k, val]) => field(k + ':', val)).join('')}</section>` : ''}
+${v.table ? `<h2>Items:</h2><div class="box">${tableHtml(v.table)}</div>` : ''}
+${v.note ? `<p class="note">Note: ${esc(v.note)}</p>` : ''}
+${v.signatures?.length ? `<div class="signs wide">${v.signatures.map(signBox).join('')}</div>` : ''}
+${legal()}`;
+  return page(`${v.title} ${v.ref}`, body);
 }
 
 /**
@@ -218,9 +237,14 @@ function downloadVoucher(html: string) {
   doc.close();
   const done = () => setTimeout(() => frame.remove(), 1000);
   frame.contentWindow!.addEventListener('afterprint', done, { once: true });
-  setTimeout(() => {
+  // print once the page's font and logo have loaded (at most 2 s), so the PDF looks like the preview
+  const ready = Promise.race([
+    Promise.all([doc.fonts?.ready, ...[...doc.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })))]),
+    new Promise((r) => setTimeout(r, 2000)),
+  ]);
+  void ready.then(() => {
     frame.contentWindow!.focus();
     frame.contentWindow!.print();
     done();
-  }, 50);
+  });
 }

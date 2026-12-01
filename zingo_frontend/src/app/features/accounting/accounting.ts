@@ -13,7 +13,7 @@ import { IncomeInvoiceForm } from './income-invoice-form';
 import { ExpenseBillForm } from './expense-bill-form';
 import { SettleForm } from './settle-form';
 import { OrderReasonForm } from '../factory/answer-forms';
-import { printVoucher } from '../../shared/print';
+import { issuerLines, printVoucher } from '../../shared/print';
 import { invoiceStamp } from '../factory/vouchers';
 import { richToPlain } from '../../ui/rich-text';
 import { SettingsStore } from '../../core/settings.store';
@@ -327,10 +327,10 @@ export class Accounting {
       } : undefined,
       note: [d.note ? richToPlain(d.note) : '', income ? '' : `Approvals: ${d.signatures.length} of ${d.requiredSignatures}.`].filter(Boolean).join(' ') || undefined,
       invoice: {
-        from: income ? { name: this.store.settings()?.companyName ?? 'Zen Foods' } : { name: d.party },
-        to: income ? { name: d.party, lines: [d.customerTaxId ? `Tax ID ${d.customerTaxId}` : '', d.region ?? ''] } : { name: this.store.settings()?.companyName ?? 'Zen Foods' },
+        from: income ? { name: this.store.settings()?.companyName ?? 'Zen Foods', lines: issuerLines() } : { name: d.party },
+        to: income ? { name: d.party, lines: [d.customerTaxId ? `Tax ID ${d.customerTaxId}` : '', d.region ?? ''] } : { name: this.store.settings()?.companyName ?? 'Zen Foods', lines: issuerLines() },
         meta: [
-          [income ? 'Invoice date' : 'Bill date', fmtDate(d.date)], ['Due date', d.dueDate ? fmtDate(d.dueDate) : 'On receipt'],
+          ['Date Issue', fmtDate(d.date)], ['Due Date', d.dueDate ? fmtDate(d.dueDate) : 'On receipt'],
           [income ? 'Order / PO' : 'Bill type', (income ? d.orderRef : d.billType) || '-'], ['Zingoo ref.', d.refNo],
         ],
         totals: [

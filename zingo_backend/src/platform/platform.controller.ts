@@ -62,7 +62,11 @@ export class PlatformController {
     const role = u.isRoot && !u.viewAs ? 'Super admin' : u.role;
     const c = await this.db.getRepository(Company).findOne({ where: { primary: true } });
     // the company that issues documents (shown on printed vouchers for every login)
-    const issuer = c ? { name: c.name, logoId: c.logoId ?? null } : null;
+    // the company that issues documents, with what an invoice prints under its name
+    const issuer = c ? {
+      name: c.name, logoId: c.logoId ?? null,
+      lines: [c.address, [c.city, c.country].filter(Boolean).join(', '), c.phone, c.email, c.taxNo ? `NTN ${c.taxNo}` : ''].filter(Boolean),
+    } : null;
     if (u.distributorId) {
       const d = await this.db.getRepository(Distributor).findOne({ where: { id: u.distributorId } });
       if (d) return { kind: 'distributor', name: d.name, sub: [d.code, d.region].filter(Boolean).join(' · ') || null, logoId: d.logoId ?? null, role: `Distributor · ${u.portalRole}`, issuer };

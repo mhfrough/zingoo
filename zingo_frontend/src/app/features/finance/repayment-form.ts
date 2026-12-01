@@ -43,7 +43,7 @@ const today = () => new Date().toISOString().slice(0, 10);
             }
           </app-select>
         </app-field>
-        <app-field label="Reference" [wide]="true"><app-rich-text formControlName="reference" [max]="100" [storeMax]="100" placeholder="Transaction id, slip or voucher no." /></app-field>
+        <app-field label="Reference" [wide]="true"><input type="text" formControlName="reference" maxlength="100" autocomplete="off" placeholder="Transaction id, slip or voucher no." /></app-field>
         <app-field label="Notes" [wide]="true"><app-rich-text formControlName="note" [max]="2000" placeholder="Optional" /></app-field>
         <app-field label="Proof" [wide]="true"><app-file-input formControlName="proof" label="Attach proof" /></app-field>
       </form>

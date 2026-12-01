@@ -262,7 +262,7 @@ const today = () => new Date().toISOString().slice(0, 10);
                 }
               </app-select>
             </app-field>
-            <app-field label="Bank reference"><app-rich-text formControlName="bankRef" [max]="80" [storeMax]="80" placeholder="MT103 / LC no." /></app-field>
+            <app-field label="Bank reference"><input type="text" formControlName="bankRef" maxlength="80" autocomplete="off" placeholder="MT103 / LC no." /></app-field>
             @if (acc.distributor.bankAccounts.length) {
               <app-field label="From account" [required]="true">
                 <app-select formControlName="bankIndex">

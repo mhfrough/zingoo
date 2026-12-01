@@ -149,7 +149,7 @@ export class SalesInvoiceForm extends FormModal {
 @Component({
   selector: 'app-invoice-payment-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, RichText, Select],
+  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, Select],
   template: `
     <app-offcanvas #oc [(open)]="open" [title]="inv() ? 'Payment for ' + inv()!.refNo : 'Record payment'" [subtitle]="inv()?.distributor?.name ?? ''" size="md" [dirty]="form.dirty">
       @if (error()) {
@@ -173,7 +173,7 @@ export class SalesInvoiceForm extends FormModal {
             }
           </app-select>
         </app-field>
-        <app-field label="Reference" [wide]="true"><app-rich-text formControlName="reference" [max]="80" [storeMax]="80" /></app-field>
+        <app-field label="Reference" [wide]="true"><input type="text" formControlName="reference" maxlength="80" autocomplete="off" /></app-field>
       </form>
       <ng-container offcanvasFooter>
         <button appBtn type="button" (click)="oc.requestClose()">Cancel</button>

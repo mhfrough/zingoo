@@ -5,7 +5,7 @@ import { of } from 'rxjs';
 import { AttachmentMeta, AttachmentsApi } from '../../core/attachments.api';
 import { errorText } from '../../shared/errors';
 import { fmtDate, fmtMoney, Tone } from '../../shared/format';
-import { Btn, Field, FileInput, Modal, MoneyInput, RichText, Select, ToastService } from '../../ui';
+import { Btn, Field, FileInput, Modal, MoneyInput, Select, ToastService } from '../../ui';
 import { PortalApi } from './portal.api';
 import { OrderMoney } from './portal.models';
 
@@ -25,7 +25,7 @@ export function daysTone(o: OrderMoney): Tone | null {
 @Component({
   selector: 'app-order-pay',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Modal, Field, Btn, MoneyInput, FileInput, RichText, Select],
+  imports: [ReactiveFormsModule, Modal, Field, Btn, MoneyInput, FileInput, Select],
   template: `
     <app-modal #dlg [(open)]="open" [dirty]="form.dirty" [title]="'Pay on ' + (order()?.orderRef ?? '')" [subtitle]="order()?.products?.join(', ') ?? ''" size="md">
       @if (order(); as o) {
@@ -50,7 +50,7 @@ export function daysTone(o: OrderMoney): Tone | null {
             </app-select>
           </app-field>
           <app-field label="Paid on" [required]="true"><input type="date" formControlName="date" [max]="today" /></app-field>
-          <app-field label="Bank / transfer reference" [wide]="true"><app-rich-text formControlName="reference" [max]="80" [storeMax]="80" /></app-field>
+          <app-field label="Bank / transfer reference" [wide]="true"><input type="text" formControlName="reference" maxlength="80" autocomplete="off" /></app-field>
           <app-field label="Proof of payment" [wide]="true" [required]="true" [error]="err('proof')" hint="Bank slip or transfer screenshot: picture or PDF, 5 MB at most">
             <app-file-input formControlName="proof" />
           </app-field>

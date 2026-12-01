@@ -1,5 +1,6 @@
 import { concat, toArray } from 'rxjs';
 import { OrderTimeline } from '../factory/answer-forms';
+import { ORDER_AUDIENCE } from '../factory/order-detail';
 import { recall, remember } from '../../shared/remember';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { FactoryApi } from '../factory/factory.api';
@@ -135,6 +136,8 @@ function paidLine(o: PortalOrder): string {
   ],
   templateUrl: './portal.html',
   styleUrl: './portal.css',
+  // staff on this page see the order panel as the distributor does
+  providers: [{ provide: ORDER_AUDIENCE, useValue: 'Distributor' }],
 })
 export class Portal {
   private api = inject(PortalApi);

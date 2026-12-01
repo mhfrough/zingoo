@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, InjectionToken, computed, inject, input, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { of } from 'rxjs';
 import { errorText } from '../../shared/errors';
@@ -14,6 +14,12 @@ import { dispatchVoucher, orderVoucher } from './vouchers';
 const today = () => new Date().toISOString().slice(0, 10);
 
 type StepState = 'done' | 'now' | 'next';
+
+/**
+ * Set on a partner's page (the distributor portal): the order panel shows that partner's view whoever opens it,
+ * so staff on the page see what the distributor sees (no manufacturer, price or manufacturer invoices).
+ */
+export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE');
 
 /**
  * One production order in full, for the left pane of an order panel (Accept, Report progress, Collect, View):
@@ -404,7 +410,7 @@ type StepState = 'done' | 'now' | 'next';
             </div>
           }
           }
-          @if (role() !== 'Distributor') { <div><dt>Manufacturer</dt><dd>{{ o.manufacturer.name }}</dd></div> }
+          @if (!forDistributor()) { <div><dt>Manufacturer</dt><dd>{{ o.manufacturer.name }}</dd></div> }
           <div><dt>Deliver to</dt><dd>{{ o.destination === 'Warehouse' ? 'Zen Foods warehouse' : (o.distributor?.name ?? '-') }}</dd></div>
           @if (o.groupRef) {
             <div>
@@ -547,9 +553,9 @@ type StepState = 'done' | 'now' | 'next';
             @if (!canChallan(d)) { <small class="muted">Opens when the last production step is reported.</small> }
           </div>
           @if (docError()) { <div class="notice" data-tone="danger" role="alert">{{ docError() }}</div> }
-          @if (d.documents.length) {
+          @if (docsOf(d).length) {
             <ul class="cards">
-              @for (f of d.documents; track f.id) {
+              @for (f of docsOf(d); track f.id) {
                 <li>
                   <div class="row">
                     <strong>{{ docLabel(f.kind) }}</strong>
@@ -685,10 +691,13 @@ export class OrderDetail {
   protected accept = ATTACHMENT_ACCEPT;
 
   protected role = computed(() => this.auth.user()?.role ?? '');
+  private audience = inject(ORDER_AUDIENCE, { optional: true });
+  /** a distributor login, or staff on the distributor's page: never the manufacturer, its price or its invoices */
+  protected forDistributor = computed(() => this.role() === 'Distributor' || this.audience === 'Distributor');
   /** both partners and the staff who run orders may attach the signed voucher */
   protected canUpload = computed(() => ['Admin', 'Manufacturing', 'Distribution', 'Manufacturer', 'Distributor'].includes(this.role()));
   /** the manufacturer (or staff for it) raises its invoices */
-  protected canInvoice = computed(() => ['Admin', 'Manufacturing', 'Manufacturer'].includes(this.role()));
+  protected canInvoice = computed(() => !this.forDistributor() && ['Admin', 'Manufacturing', 'Manufacturer'].includes(this.role()));
 
   protected detail = rxResource({
     params: () => ({ id: this.orderId(), n: this.reload() + this.tick() }),
@@ -720,7 +729,9 @@ export class OrderDetail {
 
   protected tone = (o: ProductionOrder) => ORDER_TONE[o.status];
   protected state = orderState;
-  protected hasMoney = (o: ProductionOrder) => typeof o.value === 'number';
+  protected hasMoney = (o: ProductionOrder) => !this.forDistributor() && typeof o.value === 'number';
+  /** the manufacturer's invoice copies stay off the distributor's view */
+  protected docsOf = (d: OrderDetailData) => (this.forDistributor() ? d.documents.filter((f) => f.kind !== 'INVOICE') : d.documents);
   private linesOf = (d: OrderDetailData) => (d.lines?.length ? d.lines : [d.order]);
   /** the factory recorded the ready quantities (Ready to Dispatch) */
   protected dispatched = (d: OrderDetailData) => this.linesOf(d).some((l) => l.readyContainers != null);

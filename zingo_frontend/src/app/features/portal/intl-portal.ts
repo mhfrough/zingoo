@@ -195,7 +195,7 @@ const today = () => new Date().toISOString().slice(0, 10);
             <app-field label="Date paid" [required]="true"><input type="date" formControlName="date" [max]="todayIso" /></app-field>
             <app-field label="Currency"><input type="text" formControlName="currency" maxlength="3" /></app-field>
             <app-field label="Amount" [required]="true"><input type="number" formControlName="amount" min="0" step="any" /></app-field>
-            <app-field label="Bank reference"><app-rich-text formControlName="bankRef" [max]="80" [storeMax]="80" placeholder="MT103 / LC no." /></app-field>
+            <app-field label="Bank reference"><input type="text" formControlName="bankRef" maxlength="80" autocomplete="off" placeholder="MT103 / LC no." /></app-field>
             <app-field label="For invoices" [wide]="true"><input type="text" formControlName="forInvoices" maxlength="300" placeholder="EXP-001, EXP-002" /></app-field>
             <app-field label="Proof of payment" [required]="true" [wide]="true"><app-file-input formControlName="proof" label="Upload the bank copy" /></app-field>
             <div><button appBtn type="submit" variant="primary" size="sm" [loading]="busy()">Send payment advice</button></div>

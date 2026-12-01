@@ -182,9 +182,11 @@ export class OrderReasonForm extends FormModal {
       }
     }
 
-    .stepper {
+    /* the production steps (not the number-input .stepper: that class is a form control and clipped this list) */
+    .step-list {
       display: flex;
       flex-direction: column;
+      gap: 2px;
       margin: 0;
       padding: 0;
       list-style: none;
@@ -195,18 +197,19 @@ export class OrderReasonForm extends FormModal {
         align-items: center;
         gap: var(--space-3);
         min-block-size: 2.5rem;
-        padding-inline-start: 0;
-        font-size: var(--text-sm);
+        padding-inline: var(--space-2);
+        border-radius: var(--radius-md);
+        font-size: var(--text-md);
       }
 
       /* the line joining one step to the next */
       & li:not(:last-child)::after {
         content: '';
         position: absolute;
-        inset-inline-start: calc(0.75rem - 1px);
-        inset-block: calc(50% + 0.75rem) calc(-50% + 0.75rem);
+        inset-inline-start: calc(var(--space-2) + 0.75rem - 1px);
+        inset-block: calc(50% + 0.75rem) calc(-50% + 0.75rem + 2px);
         inline-size: 2px;
-        background: var(--border);
+        background: var(--border-strong);
       }
 
       & li[data-state='done']:not(:last-child)::after {
@@ -214,46 +217,74 @@ export class OrderReasonForm extends FormModal {
       }
 
       & .dot {
+        position: relative;
+        z-index: 1;
         display: inline-grid;
         flex: none;
         place-items: center;
         inline-size: 1.5rem;
         block-size: 1.5rem;
-        border: 2px solid var(--border-strong, var(--border));
+        border: 2px solid var(--control-line);
         border-radius: 999px;
         background: var(--surface-card);
+        transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
       }
 
-      & li[data-state='done'] .dot {
-        border-color: var(--tone-success-fg);
-        background: var(--tone-success-fg);
-        color: #fff;
+      /* done: green tick, text quieter */
+      & li[data-state='done'] {
+        color: var(--text-3);
+
+        & .dot {
+          border-color: var(--tone-success-fg);
+          background: var(--tone-success-fg);
+          color: var(--on-accent);
+        }
       }
 
-      & li[data-state='current'] .dot {
-        border-color: var(--accent);
-        box-shadow: inset 0 0 0 4px var(--surface-card);
-        background: var(--accent);
-      }
-
+      /* where the order is now: a status, not a choice (blue ring and a "Now" tag) */
       & li[data-state='current'] {
         font-weight: var(--weight-semibold);
+
+        & .dot {
+          border-color: var(--tone-info-fg);
+          background: var(--tone-info-bg);
+          box-shadow: inset 0 0 0 4px var(--tone-info-bg), inset 0 0 0 8px var(--tone-info-fg);
+        }
+      }
+
+      & .state {
+        padding: 1px var(--space-2);
+        border-radius: var(--radius);
+        background: var(--tone-neutral-bg);
+        color: var(--text-3);
+        font-size: var(--text-xs);
+        font-weight: var(--weight-medium);
+      }
+
+      & li[data-state='current'] .state {
+        background: var(--tone-info-bg);
+        color: var(--tone-info-fg);
       }
 
       & small {
         color: var(--text-3);
         font-size: var(--text-xs);
+        font-weight: var(--weight-regular);
       }
 
+      /* a step that can be reported: the whole row is the radio button */
       & label {
         display: flex;
         flex: 1;
         align-items: center;
         gap: var(--space-3);
-        margin-inline-start: calc(-1 * var(--space-2));
-        padding: var(--space-1) var(--space-2);
+        align-self: stretch;
+        margin-inline: calc(-1 * var(--space-2));
+        padding-inline: var(--space-2);
+        border: 1px solid transparent;
         border-radius: var(--radius-md);
         cursor: pointer;
+        transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 
         & input {
           position: absolute;
@@ -263,15 +294,27 @@ export class OrderReasonForm extends FormModal {
 
         &:hover {
           background: var(--surface-sunken);
+
+          & .dot {
+            border-color: var(--accent);
+          }
         }
 
+        &:active .dot {
+          scale: 0.92;
+        }
+
+        /* picked: filled orange radio, tinted row */
         &:has(input:checked) {
+          border-color: var(--tone-accent-line);
           background: var(--accent-soft);
           color: var(--accent-text);
           font-weight: var(--weight-semibold);
 
           & .dot {
             border-color: var(--accent);
+            background: var(--accent);
+            box-shadow: inset 0 0 0 4px var(--surface-card);
           }
         }
 
@@ -395,7 +438,7 @@ export class OrderReasonForm extends FormModal {
         @if (stages().length && notDispatched()) {
           <section class="steps" aria-label="Production steps">
             <h4>Production steps · pick the step reached</h4>
-            <ol class="stepper">
+            <ol class="step-list">
               @for (s of stages(); track s; let i = $index) {
                 <li [attr.data-state]="stepState(i)">
                   @if (stepState(i) === 'next') {
@@ -408,7 +451,7 @@ export class OrderReasonForm extends FormModal {
                   } @else {
                     <span class="dot" aria-hidden="true">@if (stepState(i) === 'done') { <app-icon name="check" [size]="12" /> }</span>
                     <span>{{ s }}</span>
-                    <small>{{ stepState(i) === 'done' ? 'done' : 'now' }}</small>
+                    <span class="state">{{ stepState(i) === 'done' ? 'Done' : 'Now' }}</span>
                   }
                 </li>
               }

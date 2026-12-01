@@ -19,7 +19,8 @@ export interface NavItem {
   hidden?: boolean;
 }
 
-export const NAV_GROUPS: NavItem['group'][] = ['Operations', 'Money', 'Trade', 'Partners', 'Admin'];
+/** menu order: the two partner sections (manufacturer, then distributor) on top */
+export const NAV_GROUPS: NavItem['group'][] = ['Partners', 'Operations', 'Money', 'Trade', 'Admin'];
 
 export const NAV: NavItem[] = [
   {
@@ -71,16 +72,16 @@ export const NAV: NavItem[] = [
     tables: ['Export shipments', 'Foreign receipts', 'Export cost payables'],
   },
   {
-    path: 'partner-portal', page: 'portal', label: 'Distributor Self-Service', icon: 'handshake', group: 'Partners', phase: 7,
-    description: 'What a distributor sees: requests, orders, cargo receipts, payments and statements.',
-    forms: ['Replenishment request', 'Cargo receipt / proof of delivery', 'Payment advice', 'Damage claim review'],
-    tables: ['My orders', 'Cargo and damage', 'Payments and credit', 'Agreed SKU rates', 'Statement'],
-  },
-  {
     path: 'factory-portal', page: 'factory', label: 'Manufacturer Portal', icon: 'factory', group: 'Partners', phase: 8,
     description: 'What a manufacturer sees: orders from Zen Foods to accept or reject, and the progress it reports.',
     forms: ['Accept order', 'Reject order', 'Report progress'],
     tables: ['Orders from Zen Foods', 'Payment details'],
+  },
+  {
+    path: 'partner-portal', page: 'portal', label: 'Distributor Self-Service', icon: 'handshake', group: 'Partners', phase: 7,
+    description: 'What a distributor sees: requests, orders, cargo receipts, payments and statements.',
+    forms: ['Replenishment request', 'Cargo receipt / proof of delivery', 'Payment advice', 'Damage claim review'],
+    tables: ['My orders', 'Cargo and damage', 'Payments and credit', 'Agreed SKU rates', 'Statement'],
   },
   {
     path: 'users', label: 'Users & Roles', icon: 'users', group: 'Admin', phase: 6,

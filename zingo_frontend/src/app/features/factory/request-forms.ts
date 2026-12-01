@@ -161,7 +161,7 @@ export class PaymentRequestForm extends FormModal {
             }
           </app-select>
         </app-field>
-        <app-field label="Transfer / cheque ref."><app-rich-text formControlName="reference" [max]="80" [storeMax]="80" /></app-field>
+        <app-field label="Transfer / cheque ref."><input type="text" formControlName="reference" maxlength="80" autocomplete="off" /></app-field>
         <app-field label="Note" [wide]="true"><app-rich-text formControlName="note" [max]="500" [storeMax]="500" /></app-field>
       </form>
       <ng-container offcanvasFooter>

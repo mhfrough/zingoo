@@ -57,7 +57,7 @@ export const payableOf = (o: PortalOrder) =>
             }
           </app-select>
         </app-field>
-        <app-field label="Bank reference / transaction ID" [wide]="true"><app-rich-text formControlName="bankRef" [max]="80" [storeMax]="80" /></app-field>
+        <app-field label="Bank reference / transaction ID" [wide]="true"><input type="text" formControlName="bankRef" maxlength="80" autocomplete="off" /></app-field>
         <app-field label="Receipt or screenshot" [wide]="true" [hint]="file() ? file()!.proofName : 'Image or PDF, under 450 KB'" [error]="fileError() || null">
           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" (change)="pick($event)" />
         </app-field>

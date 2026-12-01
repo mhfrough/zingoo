@@ -6,14 +6,14 @@ import { Distributor, Manufacturer, Product } from '../ops/models';
 import { AcceptOrderForm, OrderReasonForm, OrderStageForm, OrderTimeline } from './answer-forms';
 import { FactoryApi, ORDER_TONE, OrderRow, PaymentRequest, Position, ProductionOrder, groupOrders, groupTotals, orderRef, orderState } from './factory.api';
 import { PaymentRequestForm } from './request-forms';
-import { Observable, concat, toArray } from 'rxjs';
+import { Observable } from 'rxjs';
 import { ProductionOrderForm } from './order-form';
 import { printVoucher } from '../../shared/print';
 import { orderVoucher } from './vouchers';
 
 /**
  * The production orders table with every action on it, used by both sides:
- * - `company` (Manufacturing page): place, edit, send, delete and cancel orders; staff may also answer for a
+ * - `company` (Manufacturing page): place, edit, send and delete orders; staff may also answer for a
  *   manufacturer that does not use its portal.
  * - `factory` (manufacturer portal): accept or reject an order and report each production step.
  */
@@ -36,6 +36,7 @@ import { orderVoucher } from './vouchers';
       </div>
       <div class="card__body">
         <app-data-table [columns]="columns()" [rows]="rows()" [actions]="actions" [loading]="loading()" [error]="error()"
+          [stamp]="mode() === 'company'"
           searchPlaceholder="Search orders" [emptyTitle]="mode() === 'company' ? 'No production orders yet' : 'No orders yet'"
           [emptyText]="mode() === 'company' ? 'Place the first order with a manufacturer.' : 'Orders from Zen Foods appear here.'"
           (retry)="changed.emit()" (action)="onAction($event)" />
@@ -68,7 +69,7 @@ export class OrdersPanel {
   readonly distributors = input<Distributor[]>([]);
   /** the production steps, in order (Settings list) */
   readonly stages = input<string[]>([]);
-  /** may place, change and cancel orders (company staff) */
+  /** may place and change orders (company staff) */
   readonly canPlace = input(false);
   /** may accept, reject and report progress (the manufacturer, or staff acting for it) */
   readonly canAnswer = input(false);
@@ -128,11 +129,30 @@ export class OrdersPanel {
       },
       tip: () => 'Inflow: what the distributor pays for these goods (its agreed rate, else the distributor price). Outflow: what the manufacturer is paid. Margin = inflow − outflow.',
     }] : []),
+    ...(this.mode() === 'factory' ? [{
+      id: 'invoice', label: 'Invoice', kind: 'tag' as const,
+      value: (o: OrderRow) => this.invoiceOf(o).label, tone: (o: OrderRow) => this.invoiceOf(o).tone,
+      sub: (o: OrderRow) => this.invoiceOf(o).sub, sortValue: (o: OrderRow) => this.invoiceOf(o).label,
+    }] : []),
     {
       id: 'status', label: 'Status', kind: 'tag', value: (o) => orderState(o), tone: (o) => (o.overdue ? 'danger' : ORDER_TONE[o.status]),
       sub: (o) => (o.overdue ? `Late · due ${fmtDate(o.dueDate!)}` : o.readyDate ? `Ready by ${fmtDate(o.readyDate)}` : null),
     },
   ]);
+
+  /** manufacturer portal: where its invoices on the order stand (Zen Foods' signing steps are not shown to it) */
+  protected invoiceOf(o: OrderRow): { label: string; tone: Tone; sub: string | null } {
+    const ids = new Set(o.group.map((x) => x.id));
+    const list = this.requests().filter((r) => ids.has(r.orderId) && r.status === 'Submitted');
+    if (!list.length) return { label: 'Not invoiced', tone: 'neutral', sub: null };
+    const amount = list.reduce((n, r) => n + r.amount, 0);
+    const paid = list.reduce((n, r) => n + r.paid, 0);
+    const refs = list.map((r) => r.refNo).join(', ');
+    if (paid >= amount - 0.01) return { label: 'Paid', tone: 'success', sub: `${refs} · ${fmtMoney(paid)}` };
+    const late = list.some((r) => r.paid < r.amount - 0.01 && !!r.dueDate && r.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10));
+    if (paid > 0) return { label: 'Part paid', tone: late ? 'danger' : 'warning', sub: `${refs} · ${fmtMoney(amount - paid)} left` };
+    return { label: late ? 'Payment late' : 'Waiting for Zen Foods', tone: late ? 'danger' : 'warning', sub: `${refs} · ${fmtMoney(amount)}` };
+  }
 
   protected actions = (o: OrderRow): RowAction[] => {
     const list: RowAction[] = [];
@@ -149,7 +169,6 @@ export class OrdersPanel {
       const last = this.stages()[this.stages().length - 1];
       list.push({ id: 'stage', label: o.stage === last ? 'Ready to dispatch' : 'Report progress', tone: o.stage === last ? 'success' : undefined });
     }
-    if (company && this.canPlace() && (o.status === 'Sent' || (o.status === 'Accepted' && !o.shippedContainers))) list.push({ id: 'cancel', label: 'Cancel order', tone: 'danger' });
     // after Ready to dispatch: ask Zen Foods to pay (the invoice), straight from the order
     if (!company && this.canAnswer() && this.invoiceLine(o)) list.push({ id: 'invoice', label: 'Payment request', tone: 'success' });
     list.push({ id: 'view', label: 'View order and timeline' }, { id: 'print', label: 'Voucher' });
@@ -190,13 +209,6 @@ export class OrdersPanel {
         this.reason.set({
           heading: `Reject ${orderRef(o)}`, action: 'Reject order', hint: this.mode() === 'company' ? 'Recorded as the manufacturer\'s answer' : 'Zen Foods sees this',
           done: 'Order rejected.', run: (r) => this.api.rejectGroup(o.group.map((x) => x.id), r),
-        });
-        this.reasonOpen.set(true);
-        return;
-      case 'cancel':
-        this.reason.set({
-          heading: `Cancel ${orderRef(o)}`, action: 'Cancel order', hint: 'The manufacturer sees this',
-          done: 'Order cancelled.', run: (r) => concat(...o.group.map((x) => this.api.cancel(x.id, r))).pipe(toArray()),
         });
         this.reasonOpen.set(true);
         return;

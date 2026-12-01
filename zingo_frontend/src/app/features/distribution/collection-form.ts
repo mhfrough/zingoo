@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input, inject } from '@angular/core
 import { ReactiveFormsModule, Validators } from '@angular/forms';
 import { SettingsStore } from '../../core/settings.store';
 import { fmtMoney } from '../../shared/format';
-import { Btn, Field, MoneyInput, Offcanvas, RichText, Select } from '../../ui';
+import { Btn, Field, MoneyInput, Offcanvas, Select } from '../../ui';
 import { FormModal } from '../ops/form-modal';
 import { Order } from '../ops/models';
 
@@ -12,7 +12,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'app-collection-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, RichText, Select],
+  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, Select],
   template: `
     <app-offcanvas #oc [(open)]="open" title="Record payment collection"
                [subtitle]="order() ? order()!.refNo + ' · ' + order()!.distributor.name : ''" size="lg" [dirty]="form.dirty">
@@ -37,7 +37,7 @@ const today = () => new Date().toISOString().slice(0, 10);
             }
           </app-select>
         </app-field>
-        <app-field label="Reference / notes" [wide]="true"><app-rich-text formControlName="note" [max]="2000" [storeMax]="2000" /></app-field>
+        <app-field label="Reference / notes" [wide]="true"><textarea formControlName="note" rows="2" maxlength="2000"></textarea></app-field>
       </form>
       <ng-container offcanvasFooter>
         <button appBtn type="button" (click)="oc.requestClose()">Cancel</button>

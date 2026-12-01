@@ -520,3 +520,101 @@
     }
   }
 }
+
+@layer components {
+  /* dashboard "needs attention" counts (app-attention): large buttons that open where the work is */
+  .attention {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+    gap: var(--space-3);
+  }
+
+  .attention__item {
+    --_fg: var(--text-3);
+    --_bg: var(--tone-neutral-bg);
+
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--card-radius);
+    background: var(--surface-card);
+    box-shadow: var(--elev-1);
+    color: var(--text);
+    text-align: start;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      box-shadow var(--dur-fast) var(--ease-out),
+      translate var(--dur-fast) var(--ease-out);
+
+    &:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      box-shadow: var(--elev-2);
+      translate: 0 -1px;
+
+      & .attention__go {
+        translate: 2px 0;
+        color: var(--accent);
+      }
+    }
+
+    &:active:not(:disabled) {
+      translate: 0;
+      box-shadow: var(--elev-1);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &:focus-visible {
+      box-shadow: var(--focus-ring);
+    }
+
+    &[data-tone='warning'] { --_fg: var(--tone-warning-fg); --_bg: var(--tone-warning-bg); }
+    &[data-tone='danger'] { --_fg: var(--tone-danger-fg); --_bg: var(--tone-danger-bg); }
+    &[data-tone='info'] { --_fg: var(--tone-info-fg); --_bg: var(--tone-info-bg); }
+    &[data-tone='success'] { --_fg: var(--tone-success-fg); --_bg: var(--tone-success-bg); }
+    &[data-tone='accent'] { --_fg: var(--tone-accent-fg); --_bg: var(--tone-accent-bg); }
+  }
+
+  .attention__icon {
+    display: grid;
+    place-items: center;
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    border-radius: var(--radius-md);
+    background: var(--_bg);
+    color: var(--_fg);
+  }
+
+  .attention__text {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .attention__label {
+    font-weight: var(--weight-semibold);
+  }
+
+  .attention__hint {
+    color: var(--text-3);
+    font-size: var(--text-xs);
+  }
+
+  .attention__count {
+    color: var(--_fg);
+    font-size: var(--text-2xl);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .attention__go {
+    color: var(--text-3);
+    transition: translate var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+}

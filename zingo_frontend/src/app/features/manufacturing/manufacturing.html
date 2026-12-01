@@ -13,15 +13,23 @@
 </app-page-header>
 
 <div class="stack">
-  <div class="grid-auto">
-    <app-kpi label="Containers on order" [value]="fmtNumber(containersOnOrder())" icon="clock" tone="warning"
-      [foot]="ordersWaiting() ? ordersWaiting() + ' waiting for the manufacturer' : 'Sent or in production'" />
-    <app-kpi label="Held by distributors" [value]="fmtNumber(containersHeld())" icon="truck" tone="accent" foot="Containers received, not yet sold" />
-    <app-kpi label="Warehouse available" [value]="fmtNumber(stockCartons())" icon="boxes" tone="success" [foot]="fmtNumber(stockPacks()) + ' packets'" />
-    <app-kpi label="Still to pay manufacturers" [value]="fmtMoney(mfrPosition.value()?.totals?.toPay ?? 0)" icon="coins" tone="info" foot="Order value not yet paid" />
-  </div>
+  <app-tabs [tabs]="tabs" [(active)]="tab" ariaLabel="Manufacturing sections">
+    <ng-template appTabPanel="dashboard">
+      <div class="stack">
+        <div class="grid-auto">
+          <app-kpi label="Containers on order" [value]="fmtNumber(containersOnOrder())" icon="clock" tone="warning"
+            [foot]="ordersWaiting() ? ordersWaiting() + ' waiting for the manufacturer' : 'Sent or in production'" />
+          <app-kpi label="Held by distributors" [value]="fmtNumber(containersHeld())" icon="truck" tone="accent" foot="Containers received, not yet sold" />
+          <app-kpi label="Warehouse available" [value]="fmtNumber(stockCartons())" icon="boxes" tone="success" [foot]="fmtNumber(stockPacks()) + ' packets'" />
+          <app-kpi label="Still to pay manufacturers" [value]="fmtMoney(mfrPosition.value()?.totals?.toPay ?? 0)" icon="coins" tone="info" foot="Order value not yet paid" />
+        </div>
+        <section class="stack" aria-labelledby="mfg-attention">
+          <h2 id="mfg-attention" class="section-title">Needs attention</h2>
+          <app-attention [items]="attention()" (go)="tab.set($event)" />
+        </section>
+      </div>
+    </ng-template>
 
-  <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Manufacturing sections">
     <ng-template appTabPanel="orders">
       <div class="stack">
         <app-orders-panel mode="company" [orders]="productionOrders.value() ?? []" [loading]="productionOrders.isLoading()"

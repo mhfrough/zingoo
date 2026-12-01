@@ -4,7 +4,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { of } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { fmtMoney, fmtNumber } from '../../shared/format';
-import { Kpi, PageHeader, SelectOption, TabItem, TabPanel, Tabs, ViewAs } from '../../ui';
+import { Attention, AttentionItem, Kpi, PageHeader, SelectOption, TabItem, TabPanel, Tabs, ViewAs } from '../../ui';
 import { OpsApi } from '../ops/ops.api';
 import { FactoryApi } from './factory.api';
 import { OrdersPanel } from './orders-panel';
@@ -21,7 +21,7 @@ import { MfrStatement } from './trail-panel';
 @Component({
   selector: 'app-factory',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Kpi, PageHeader, ViewAs, Tabs, TabPanel, OrdersPanel, RequestsPanel, ShipmentsPanel, DeliveryClaimsPanel, MfrStatement],
+  imports: [Attention, Kpi, PageHeader, ViewAs, Tabs, TabPanel, OrdersPanel, RequestsPanel, ShipmentsPanel, DeliveryClaimsPanel, MfrStatement],
   styles: `
     .terms {
       display: grid;
@@ -50,19 +50,26 @@ import { MfrStatement } from './trail-panel';
           [value]="picked() ?? profile.value()?.manufacturer?.id" (valueChange)="pickManufacturer($event)" />
       }
 
-      <div class="grid-auto">
-        <app-kpi label="Waiting for your answer" [value]="num(profile.value()?.waiting ?? 0)" icon="clock" tone="warning" foot="Accept or reject" />
-        <app-kpi label="In production" [value]="num(profile.value()?.inProduction ?? 0)" icon="factory" tone="info"
-          [foot]="num(profile.value()?.containersInProduction ?? 0) + ' containers'" />
-        <app-kpi label="Completed orders" [value]="num(completed().length)" icon="check" tone="success"
-          [foot]="num(completedContainers()) + ' containers dispatched'" />
-        <app-kpi label="Payments received" [value]="money(position.value()?.totals?.paid ?? 0)" icon="coins" tone="success"
-          [foot]="'Still to receive ' + money(position.value()?.totals?.toPay ?? 0)" />
-        <app-kpi label="Invoices sent" [value]="num(invoices().length)" icon="file" tone="accent"
-          [foot]="money(invoicedAmount()) + ' invoiced'" />
-      </div>
-
-      <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Manufacturer portal sections">
+      <app-tabs [tabs]="tabs" [(active)]="tab" ariaLabel="Manufacturer portal sections">
+        <ng-template appTabPanel="dashboard">
+          <div class="stack">
+            <div class="grid-auto">
+              <app-kpi label="Waiting for your answer" [value]="num(profile.value()?.waiting ?? 0)" icon="clock" tone="warning" foot="Accept or reject" />
+              <app-kpi label="In production" [value]="num(profile.value()?.inProduction ?? 0)" icon="factory" tone="info"
+                [foot]="num(profile.value()?.containersInProduction ?? 0) + ' containers'" />
+              <app-kpi label="Completed orders" [value]="num(completed().length)" icon="check" tone="success"
+                [foot]="num(completedContainers()) + ' containers dispatched'" />
+              <app-kpi label="Payments received" [value]="money(position.value()?.totals?.paid ?? 0)" icon="coins" tone="success"
+                [foot]="'Still to receive ' + money(position.value()?.totals?.toPay ?? 0)" />
+              <app-kpi label="Invoices sent" [value]="num(invoices().length)" icon="file" tone="accent"
+                [foot]="money(invoicedAmount()) + ' invoiced'" />
+            </div>
+            <section class="stack" aria-labelledby="mfr-attention">
+              <h2 id="mfr-attention" class="section-title">Needs attention</h2>
+              <app-attention [items]="attention()" (go)="tab.set($event)" />
+            </section>
+          </div>
+        </ng-template>
         <ng-template appTabPanel="orders">
           <app-orders-panel mode="factory" [orders]="visibleOrders()" [loading]="orders.isLoading()"
             [error]="orders.error() ? 'The server did not answer.' : null" [stages]="profile.value()?.stages ?? []"
@@ -152,14 +159,33 @@ export class Factory {
   /** invoices (payment requests) sent to Zen Foods, rejected ones left out */
   protected invoices = computed(() => (this.requests.value() ?? []).filter((r) => r.status !== 'Rejected'));
   protected invoicedAmount = computed(() => this.invoices().reduce((n, r) => n + Number(r.amount), 0));
-  protected tab = signal('orders');
-  protected tabs = computed<TabItem[]>(() => [
-    { id: 'orders', label: 'Orders', icon: 'package', count: this.profile.value()?.waiting || null },
+  /** the sections (counts live on the Dashboard, not on the tabs) */
+  protected tab = signal('dashboard');
+  protected tabs: TabItem[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+    { id: 'orders', label: 'Orders', icon: 'package' },
+    { id: 'payments', label: 'Invoices & payments', icon: 'banknote' },
     { id: 'deliveries', label: 'Deliveries', icon: 'truck' },
     { id: 'claims', label: 'Faulty goods claims', icon: 'alert' },
-    { id: 'payments', label: 'Invoices & payments', icon: 'banknote', count: this.invoices().length || null },
     { id: 'statement', label: 'Statement', icon: 'file' },
-  ]);
+  ];
+  /** what waits for the manufacturer, and the tab where it is done */
+  protected attention = computed<AttentionItem[]>(() => {
+    const orders = this.visibleOrders();
+    const toReport = orders.filter((o) => o.status === 'Accepted' && o.readyContainers == null && !o.shippedContainers).length;
+    // dispatched goods not yet fully invoiced
+    const toInvoice = (this.position.value()?.rows ?? []).filter((r) => {
+      const o = orders.find((x) => x.id === r.orderId);
+      return !!o && (o.readyContainers != null || o.shippedContainers > 0) && r.value - r.requested > 0.01;
+    }).length;
+    const unpaid = this.invoices().filter((r) => r.status === 'Submitted' && r.paid < r.amount - 0.01).length;
+    return [
+      { label: 'Orders to accept', hint: 'Accept or reject each one', count: this.profile.value()?.waiting ?? 0, icon: 'clock', tone: 'warning', go: 'orders' },
+      { label: 'Progress to report', hint: 'In production, not yet dispatched', count: toReport, icon: 'factory', tone: 'info', go: 'orders' },
+      { label: 'Orders to invoice', hint: 'Dispatched, not yet fully invoiced', count: toInvoice, icon: 'file', tone: 'accent', go: 'orders' },
+      { label: 'Invoices waiting for payment', hint: 'Sent to Zen Foods, not fully paid', count: unpaid, icon: 'banknote', tone: 'warning', go: 'payments' },
+    ];
+  });
 
   protected reload() {
     this.tick.update((n) => n + 1);

@@ -19,8 +19,8 @@ export interface NavItem {
   hidden?: boolean;
 }
 
-/** menu order: the two partner sections (manufacturer, then distributor) on top */
-export const NAV_GROUPS: NavItem['group'][] = ['Partners', 'Operations', 'Money', 'Trade', 'Admin'];
+/** menu order; under Partners the manufacturer section comes before the distributor one */
+export const NAV_GROUPS: NavItem['group'][] = ['Operations', 'Money', 'Trade', 'Partners', 'Admin'];
 
 export const NAV: NavItem[] = [
   {

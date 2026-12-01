@@ -5,7 +5,7 @@ import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../shared/errors';
 import { docDate, Tone, fmtAmount, fmtDate, fmtMoney, fmtNumber } from '../../shared/format';
 import {
-  Btn, ConfirmService, DataTable, Kpi, PageHeader, RowAction, RowActionEvent, TabItem, TabPanel, Tabs, TableColumn, ToastService,
+  Attention, AttentionItem, Btn, ConfirmService, DataTable, Kpi, PageHeader, RowAction, RowActionEvent, TabItem, TabPanel, Tabs, TableColumn, ToastService,
 } from '../../ui';
 import { Batch, Product, StockRow } from '../ops/models';
 import { OpsApi } from '../ops/ops.api';
@@ -28,7 +28,7 @@ const STATUS_TONE: Record<string, Tone> = { Released: 'success', Planned: 'warni
 @Component({
   selector: 'app-manufacturing',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, BatchForm, ProductForm, PayManufacturerForm, OrdersPanel, RequestsPanel, ShipmentsPanel, DeliveryClaimsPanel, ProductsPanel, ManufacturersCard, ManufacturerForm],
+  imports: [Attention, Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, BatchForm, ProductForm, PayManufacturerForm, OrdersPanel, RequestsPanel, ShipmentsPanel, DeliveryClaimsPanel, ProductsPanel, ManufacturersCard, ManufacturerForm],
   templateUrl: './manufacturing.html',
 })
 export class Manufacturing {
@@ -62,17 +62,34 @@ export class Manufacturing {
   /** containers received by distributors and not yet sold */
   protected containersHeld = computed(() => (this.distStock.value()?.byProduct ?? []).reduce((n, r) => n + r.containers, 0));
 
-  /** the page sections; the counts show what needs attention */
-  protected tab = signal('orders');
-  protected tabs = computed<TabItem[]>(() => {
-    const waitingPay = (this.mfrRequests.value() ?? []).filter((r) => r.status === 'Submitted' && (!r.approved || r.due > 0)).length;
+  /** the page sections (no counts on the tabs: the Dashboard tab holds them) */
+  protected tab = signal('dashboard');
+  protected tabs: TabItem[] = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+    { id: 'payments', label: 'Manufacturer payments', icon: 'banknote' },
+    { id: 'orders', label: 'Orders & deliveries', icon: 'factory' },
+    { id: 'products', label: 'Products', icon: 'package' },
+    { id: 'warehouse', label: 'Warehouse & batches', icon: 'boxes' },
+    { id: 'makers', label: 'Manufacturers', icon: 'factory' },
+  ];
+  /** the Dashboard counts: what waits, and the tab where it is handled */
+  protected attention = computed<AttentionItem[]>(() => {
+    const reqs = this.mfrRequests.value() ?? [];
+    const orders = this.productionOrders.value() ?? [];
+    const toSign = reqs.filter((r) => r.status === 'Submitted' && !r.approved).length;
+    const toPay = reqs.filter((r) => r.status === 'Submitted' && r.approved && r.due > 0.01).length;
     const inTransit = (this.shipments.value() ?? []).filter((s) => s.status === 'In transit').length;
+    const drafts = orders.filter((o) => o.status === 'Draft').length;
+    const inProduction = orders.filter((o) => o.status === 'Accepted' && o.readyContainers == null && !o.shippedContainers).length;
     return [
-      { id: 'orders', label: 'Orders & deliveries', icon: 'factory', count: (this.ordersWaiting() + inTransit) || null },
-      { id: 'payments', label: 'Manufacturer payments', icon: 'banknote', count: waitingPay || null },
-      { id: 'products', label: 'Products', icon: 'package', count: this.unassigned() || null },
-      { id: 'warehouse', label: 'Warehouse & batches', icon: 'boxes' },
-      { id: 'makers', label: 'Manufacturers', icon: 'factory', count: (this.manufacturers.value() ?? []).length || null },
+      { label: 'Invoices to approve', hint: 'Manufacturer invoices waiting for a signature', count: toSign, icon: 'edit', tone: 'warning', go: 'payments' },
+      { label: 'Invoices to pay', hint: 'Approved, not fully paid', count: toPay, icon: 'banknote', tone: 'danger', go: 'payments' },
+      { label: 'Waiting for the manufacturer', hint: 'Sent, not yet accepted', count: this.ordersWaiting(), icon: 'clock', tone: 'warning', go: 'orders' },
+      { label: 'Drafts to send', hint: 'Orders not yet sent', count: drafts, icon: 'file', tone: 'info', go: 'orders' },
+      { label: 'In production', hint: 'Accepted, not yet dispatched', count: inProduction, icon: 'factory', tone: 'info', go: 'orders' },
+      { label: 'Loads in transit', hint: 'Left the factory, not yet received', count: inTransit, icon: 'truck', tone: 'info', go: 'orders' },
+      { label: 'Products without a manufacturer', hint: 'Assign one before ordering', count: this.unassigned(), icon: 'package', tone: 'warning', go: 'products' },
+      { label: 'Manufacturers', hint: 'In the directory', count: (this.manufacturers.value() ?? []).length, icon: 'factory', tone: 'accent', go: 'makers' },
     ];
   });
   protected ordersWaiting = computed(() => (this.productionOrders.value() ?? []).filter((o) => o.status === 'Sent').length);

@@ -1,6 +1,6 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewEncapsulation, booleanAttribute, effect, inject,
-  input, signal, untracked,
+  input, output, signal, untracked,
 } from '@angular/core';
 import { IconComponent, IconName } from './icon';
 import { tokenMs } from './motion';
@@ -110,6 +110,48 @@ export class Kpi {
     };
     this.raf = requestAnimationFrame(tick);
   }
+}
+
+/** One "needs attention" count on a dashboard; `go` is the tab (or anything the page understands) to open. */
+export interface AttentionItem {
+  label: string;
+  count: number;
+  icon: IconName;
+  /** shown under the label: what to do about it */
+  hint?: string;
+  tone?: 'accent' | 'success' | 'info' | 'warning' | 'danger';
+  go?: string;
+}
+
+/**
+ * The counts of a dashboard as large buttons: each says how many things wait and opens where they are handled.
+ * A zero count is calm (grey); a count above zero takes its tone.
+ *   <app-attention [items]="attention()" (go)="tab.set($event)" />
+ */
+@Component({
+  selector: 'app-attention',
+  encapsulation: ViewEncapsulation.None,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [IconComponent],
+  host: { class: 'attention' },
+  template: `
+    @for (a of items(); track a.label) {
+      <button type="button" class="attention__item" [attr.data-tone]="a.count ? (a.tone ?? 'warning') : null" [disabled]="!a.go"
+              (click)="a.go && go.emit(a.go)">
+        <span class="attention__icon"><app-icon [name]="a.icon" [size]="18" /></span>
+        <span class="attention__text">
+          <span class="attention__label">{{ a.label }}</span>
+          @if (a.hint) { <span class="attention__hint">{{ a.hint }}</span> }
+        </span>
+        <span class="attention__count">{{ a.count }}</span>
+        @if (a.go) { <app-icon class="attention__go" name="chevron-right" [size]="16" /> }
+      </button>
+    }
+  `,
+})
+export class Attention {
+  readonly items = input.required<AttentionItem[]>();
+  readonly go = output<string>();
 }
 
 /** Shown when a list is empty, an error happened, or a page is not built yet. Actions go in [emptyActions]. */

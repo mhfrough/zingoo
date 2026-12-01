@@ -10,6 +10,14 @@
   @if (!isDistributor()) {
     <app-view-as kind="Distributor" icon="truck" [options]="distributorOptions()" [value]="dist()" (valueChange)="pickDistributor($event)" />
   }
+  <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Portal sections">
+    @if (international()) {
+      <ng-template appTabPanel="intl">
+        <app-intl-portal />
+      </ng-template>
+    }
+    <ng-template appTabPanel="dashboard">
+      <div class="stack">
   @if (profile.value(); as p) {
     <div class="grid-auto">
       <app-kpi label="Account outstanding" [value]="money(p.openBalance + orderBalance())" icon="wallet" tone="accent"
@@ -21,15 +29,10 @@
         [foot]="inTransit() ? number(inTransit()) + ' on the way from Zen Foods' : number(p.acknowledged) + ' acknowledged'" />
     </div>
   }
-
-  <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Portal sections">
-    @if (international()) {
-      <ng-template appTabPanel="intl">
-        <app-intl-portal />
-      </ng-template>
-    }
-    <ng-template appTabPanel="dashboard">
-      <div class="stack">
+        <section class="stack" aria-labelledby="dist-attention">
+          <h2 id="dist-attention" class="section-title">Needs attention</h2>
+          <app-attention [items]="attention()" (go)="tab.set($event)" />
+        </section>
         <div class="card" data-flush>
           <div class="card__head">
             <div>

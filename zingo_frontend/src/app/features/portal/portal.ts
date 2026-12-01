@@ -18,7 +18,7 @@ import { errorText } from '../../shared/errors';
 import { downloadBase64, downloadText } from '../../shared/files';
 import { docDate, dueCountdown, dueTone, qtyLabel, subLine, Tone, fmtAmount2, fmtDate, fmtMoney, fmtNumber, fmtPct, productLabel, setNumberLocale } from '../../shared/format';
 import {
-  Btn, ConfirmService, DataTable, Help, Kpi, PageHeader, RowAction, SelectOption, ViewAs, RowActionEvent, TabItem, TabPanel, Tabs, Tag, TableColumn, ToastService,
+  Attention, AttentionItem, Btn, ConfirmService, DataTable, Help, Kpi, PageHeader, RowAction, SelectOption, ViewAs, RowActionEvent, TabItem, TabPanel, Tabs, Tag, TableColumn, ToastService,
 } from '../../ui';
 import { OpsApi } from '../ops/ops.api';
 import { AcceptForm } from './accept-form';
@@ -131,7 +131,7 @@ function paidLine(o: PortalOrder): string {
   selector: 'app-portal',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    Btn, DataTable, Help, Kpi, PageHeader, ViewAs, Tag, OrderTimeline, Tabs, TabPanel, RequestForm, ReceiptForm, AdviceForm, AcceptForm, ReasonForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel, IntlPortal, IncomingPanel, DispatchesPanel,
+    Attention, Btn, DataTable, Help, Kpi, PageHeader, ViewAs, Tag, OrderTimeline, Tabs, TabPanel, RequestForm, ReceiptForm, AdviceForm, AcceptForm, ReasonForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel, IntlPortal, IncomingPanel, DispatchesPanel,
     OrderPay, OrderLedger,
   ],
   templateUrl: './portal.html',
@@ -295,14 +295,26 @@ export class Portal {
   protected tabs = computed<TabItem[]>(() => [
     ...(this.international() ? [{ id: 'intl', label: 'Export account', icon: 'container' as const }] : []),
     { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-    { id: 'orders', label: 'My orders', icon: 'package', count: this.orders.value()?.length ?? 0 },
-    { id: 'stock', label: 'Deliveries & stock', icon: 'boxes', count: this.toConfirm() || null },
-    { id: 'cargo', label: 'Cargo & damage', icon: 'truck', count: this.toReceive().length || null },
+    { id: 'orders', label: 'My orders', icon: 'package' },
+    { id: 'stock', label: 'Deliveries & stock', icon: 'boxes' },
+    { id: 'cargo', label: 'Cargo & damage', icon: 'truck' },
     { id: 'payments', label: 'Payments & credit', icon: 'banknote' },
     { id: 'rates', label: 'Agreed SKU rates', icon: 'scale' },
     { id: 'statement', label: 'Statement & vouchers', icon: 'file' },
-    ...(this.canManage() ? [{ id: 'desk', label: 'Zingo approval desk', icon: 'shield-check' as const, count: this.deskCount() || null }] : []),
+    ...(this.canManage() ? [{ id: 'desk', label: 'Zingo approval desk', icon: 'shield-check' as const }] : []),
   ]);
+  /** the Dashboard counts (the tabs carry none): what waits for the distributor, or for Zen Foods staff here */
+  protected attention = computed<AttentionItem[]>(() => {
+    const money = this.orderMoney.value() ?? [];
+    const list: AttentionItem[] = [
+      { label: 'Deliveries to confirm', hint: 'Goods on the way or ready to collect', count: this.toConfirm(), icon: 'truck', tone: 'info', go: 'stock' },
+      { label: 'Cargo to receive', hint: 'Record what arrived and any damage', count: this.toReceive().length, icon: 'boxes', tone: 'warning', go: 'cargo' },
+      { label: 'Invoices overdue', hint: 'Received goods past the payment days', count: money.filter((o) => o.overdue && o.balance > 0.01).length, icon: 'circle-alert', tone: 'danger', go: 'dashboard' },
+      { label: 'Invoices to pay', hint: 'Received goods with a balance', count: money.filter((o) => o.receivedContainers > 0 && o.balance > 0.01).length, icon: 'banknote', tone: 'warning', go: 'dashboard' },
+    ];
+    if (this.canManage()) list.push({ label: 'Waiting on the Zingo desk', hint: 'Requests, payments and claims to check', count: this.deskCount(), icon: 'shield-check', tone: 'warning', go: 'desk' });
+    return list;
+  });
 
   // ───────────── derived rows ─────────────
   private all = computed(() => this.orders.value() ?? []);

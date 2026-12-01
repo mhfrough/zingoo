@@ -12,6 +12,7 @@ import { RequestsPanel } from './requests-panel';
 import { ShipmentsPanel } from './shipments-panel';
 import { DeliveryClaimsPanel } from './delivery-claims-panel';
 import { MfrStatement } from './trail-panel';
+import { ORDER_AUDIENCE } from './order-detail';
 
 /**
  * Manufacturer portal. A Manufacturer login sees only its own orders: it accepts or rejects each one and reports
@@ -21,6 +22,8 @@ import { MfrStatement } from './trail-panel';
 @Component({
   selector: 'app-factory',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // staff on this page see the order panel as the manufacturer does
+  providers: [{ provide: ORDER_AUDIENCE, useValue: 'Manufacturer' }],
   imports: [Attention, Kpi, PageHeader, ViewAs, Tabs, TabPanel, OrdersPanel, RequestsPanel, ShipmentsPanel, DeliveryClaimsPanel, MfrStatement],
   styles: `
     .terms {

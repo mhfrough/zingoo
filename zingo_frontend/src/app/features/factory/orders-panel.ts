@@ -102,9 +102,10 @@ export class OrdersPanel {
 
   protected columns = computed<TableColumn<OrderRow>[]>(() => [
     {
-      id: 'order', label: 'Order / Deliver to', kind: 'title',
+      // the manufacturer is not told who the goods are for
+      id: 'order', label: this.mode() === 'company' ? 'Order / Deliver to' : 'Product', kind: 'title',
       value: (o) => (o.group.length > 1 ? `${o.group.length} products` : productLabel(o.product)),
-      sub: (o) => subLine(o.group.length > 1 ? o.group.map((x) => x.product.name).join(', ') : null, destination(o)),
+      sub: (o) => subLine(o.group.length > 1 ? o.group.map((x) => x.product.name).join(', ') : null, this.mode() === 'company' ? destination(o) : null),
     },
     {
       id: 'ref', label: 'Order no. / quantity', kind: 'mono', value: (o) => orderRef(o), sortValue: (o) => o.date,
@@ -135,10 +136,27 @@ export class OrdersPanel {
       sub: (o: OrderRow) => this.invoiceOf(o).sub, sortValue: (o: OrderRow) => this.invoiceOf(o).label,
     }] : []),
     {
-      id: 'status', label: 'Status', kind: 'tag', value: (o) => orderState(o), tone: (o) => (o.overdue ? 'danger' : ORDER_TONE[o.status]),
-      sub: (o) => (o.overdue ? `Late · due ${fmtDate(o.dueDate!)}` : o.readyDate ? `Ready by ${fmtDate(o.readyDate)}` : null),
+      id: 'status', label: 'Progress', kind: 'tag', value: (o) => orderState(o), tone: (o) => (o.overdue ? 'danger' : ORDER_TONE[o.status]),
+      meter: (o) => this.progressOf(o)?.share ?? null,
+      valueTone: (o) => (this.progressOf(o)?.share === 1 ? 'success' : 'info'),
+      sub: (o) => subLine(this.progressOf(o)?.text ?? null,
+        o.overdue ? `Late · due ${fmtDate(o.dueDate!)}` : this.mode() === 'company' && o.readyDate ? `Ready by ${fmtDate(o.readyDate)}` : null),
     },
   ]);
+
+  /** step x of y on the way Sent > Accepted > each production step > Left the factory > Arrived (null for drafts and closed orders) */
+  protected progressOf(o: OrderRow): { share: number; text: string } | null {
+    if (o.status !== 'Sent' && o.status !== 'Accepted') return null;
+    const stages = this.stages();
+    const total = stages.length + 4;
+    let step = 1;
+    if (o.status === 'Accepted') {
+      step = 2 + (o.stage ? stages.indexOf(o.stage) + 1 : 0);
+      if (o.shippedContainers > 0) step = stages.length + 3;
+      if (o.containers > 0 && o.receivedContainers >= o.containers) step = total;
+    }
+    return { share: step / total, text: `Step ${step} of ${total}` };
+  }
 
   /** manufacturer portal: where its invoices on the order stand (Zen Foods' signing steps are not shown to it) */
   protected invoiceOf(o: OrderRow): { label: string; tone: Tone; sub: string | null } {

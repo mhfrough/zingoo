@@ -16,10 +16,11 @@ const today = () => new Date().toISOString().slice(0, 10);
 type StepState = 'done' | 'now' | 'next';
 
 /**
- * Set on a partner's page (the distributor portal): the order panel shows that partner's view whoever opens it,
- * so staff on the page see what the distributor sees (no manufacturer, price or manufacturer invoices).
+ * Set on a partner's page (distributor portal, manufacturer portal): the order panel shows that partner's view whoever
+ * opens it. The distributor never sees the manufacturer, its price or its invoices; the manufacturer never sees the
+ * distributor (deliver to, distributor order) nor Zen Foods' side of its invoices.
  */
-export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE');
+export const ORDER_AUDIENCE = new InjectionToken<'Distributor' | 'Manufacturer'>('ORDER_AUDIENCE');
 
 /**
  * One production order in full, for the left pane of an order panel (Accept, Report progress, Collect, View):
@@ -84,38 +85,122 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
       color: var(--text-3);
     }
 
-    /* the production steps as a row of chips: done (tick), now (filled), next (outline) */
-    .steps {
+    /* the order's progress as a step tracker: numbered marks joined by a line; done = green tick, now = orange ring */
+    .track {
       display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1);
       margin: 0;
-      padding: 0;
+      padding: var(--space-3) var(--space-2) var(--space-2);
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
       list-style: none;
 
       & li {
-        display: inline-flex;
+        position: relative;
+        display: flex;
+        flex: 1 0 4.75rem;
+        flex-direction: column;
         align-items: center;
-        gap: 4px;
-        padding: 2px var(--space-2);
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        background: var(--surface-card);
-        font-size: var(--text-xs);
+        gap: var(--space-1);
         color: var(--text-3);
+        font-size: var(--text-xs);
+        text-align: center;
+      }
+
+      /* the line from the previous step */
+      & li + li::before {
+        content: '';
+        position: absolute;
+        inset-block-start: 0.75rem;
+        inset-inline: calc(-50% + 0.875rem) calc(50% + 0.875rem);
+        block-size: 2px;
+        border-radius: 1px;
+        background: var(--border-strong);
+      }
+
+      & li:is([data-state='done'], [data-state='now'])::before {
+        background: var(--tone-success-fg);
+      }
+
+      & .track__mark {
+        display: grid;
+        place-items: center;
+        inline-size: 1.5rem;
+        block-size: 1.5rem;
+        border: 2px solid var(--border-strong);
+        border-radius: 50%;
+        background: var(--surface-card);
+        font-size: var(--text-2xs);
+        font-weight: var(--weight-bold);
       }
 
       & li[data-state='done'] {
-        color: var(--tone-success-fg);
-        border-color: color-mix(in srgb, var(--tone-success-fg) 35%, transparent);
+        color: var(--text-2);
+
+        & .track__mark {
+          border-color: var(--tone-success-fg);
+          background: var(--tone-success-fg);
+          color: var(--on-accent);
+        }
       }
 
       & li[data-state='now'] {
-        background: var(--accent-text);
-        border-color: var(--accent-text);
-        color: var(--text-inverse);
+        color: var(--accent-text);
         font-weight: var(--weight-semibold);
+
+        & .track__mark {
+          border-color: var(--accent);
+          background: var(--accent);
+          color: var(--on-accent);
+          box-shadow: 0 0 0 4px var(--accent-soft);
+        }
       }
+
+      & .track__label {
+        max-inline-size: 7rem;
+        line-height: var(--leading-snug);
+      }
+    }
+
+    /* image 1: product / total quantity / amount in three boxes under the order facts */
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+      gap: var(--space-2);
+      margin-block-start: var(--space-3);
+
+      & > div {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: var(--space-3);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        background: var(--surface-sunken);
+      }
+
+      & span {
+        color: var(--text-3);
+        font-size: var(--text-xs);
+        font-weight: var(--weight-semibold);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      & strong {
+        font-size: var(--text-lg);
+        font-variant-numeric: tabular-nums;
+      }
+
+      & small {
+        color: var(--text-3);
+        font-size: var(--text-xs);
+      }
+    }
+
+    .facts--head dd {
+      font-weight: var(--weight-medium);
     }
 
     .facts {
@@ -294,6 +379,7 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
       & th:not(:first-child),
       & td:not(:first-child) {
         text-align: end;
+        white-space: nowrap;
       }
     }
 
@@ -346,81 +432,111 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
         <h4>Progress
           <app-help title="Progress" text="Sent: waiting for the manufacturer. Accepted: in production; each production step is reported as it is reached. The last step means the goods are ready to collect or ship." />
         </h4>
-        <ol class="steps">
-          @for (s of steps(); track s.label) {
-            <li [attr.data-state]="s.state">
-              @if (s.state === 'done') { <app-icon name="check" [size]="12" /> }
-              {{ s.label }}
+        <ol class="track">
+          @for (s of steps(); track s.label; let i = $index) {
+            <li [attr.data-state]="s.state" [attr.aria-current]="s.state === 'now' ? 'step' : null">
+              <span class="track__mark">@if (s.state === 'done') { <app-icon name="check" [size]="13" /> } @else { {{ i + 1 }} }</span>
+              <span class="track__label">{{ s.label }}</span>
             </li>
           }
         </ol>
       </section>
 
-      @if (multi(d)) {
-        <section>
-          <h4>Products
-            <app-help title="Products" text="This order holds several products from one manufacturer. Each product line is answered, made and dispatched together; its production order number is shown under it." />
-          </h4>
-          <div class="grid-wrap">
-            <table class="mini">
-              <thead><tr><th>Product</th><th>Containers</th>@if (dispatched(d)) { <th>Ready</th><th>Damaged in production</th> }<th>Bundles</th><th>Packets</th>@if (hasMoney(o)) { <th>Value</th> }</tr></thead>
-              <tbody>
-                @for (l of d.lines; track l.id) {
-                  <tr>
-                    <td><strong>{{ l.product.name }}</strong><small>{{ l.product.sku }} · {{ l.refNo }}{{ l.packaging ? ' · ' + l.packaging : '' }}</small></td>
-                    <td>{{ unitLabel(l.containers, l.containerUnit ?? l.product.containerUnit) }}</td>
-                    @if (dispatched(d)) {
-                      <td>{{ l.readyContainers ?? '-' }}</td>
-                      <td>{{ l.productionDamaged || '-' }}</td>
-                    }
-                    <td>{{ num(l.bundles) }}<small>{{ l.bundlesPerContainer }} / container</small></td>
-                    <td>{{ num(l.packets) }}<small>{{ l.packetsPerBundle }} / bundle</small></td>
-                    @if (hasMoney(o)) { <td>{{ money(lineValue(l)) }}</td> }
-                  </tr>
-                }
-              </tbody>
-              <tfoot><tr><td>Total</td><td>{{ num(sumOf(d, 'containers')) }}</td>@if (dispatched(d)) { <td>{{ num(readySum(d)) }}</td><td>{{ num(damagedSum(d)) || '-' }}</td> }<td>{{ num(sumOf(d, 'bundles')) }}</td><td>{{ num(sumOf(d, 'packets')) }}</td>@if (hasMoney(o)) { <td>{{ money(sumOf(d, 'value')) }}</td> }</tr></tfoot>
-            </table>
-          </div>
-        </section>
-      }
       <section>
         <h4>Order</h4>
-        <dl class="facts">
-          @if (!multi(d)) {
-          <div><dt>Product</dt><dd>{{ o.product.name }}<small>{{ o.product.sku }}</small></dd></div>
-          <div>
-            <dt>Quantity</dt>
-            <dd>{{ unitLabel(o.containers, o.containerUnit ?? o.product.containerUnit) }}
-              <small>{{ num(o.bundles) }} bundles · {{ num(o.packets) }} packets</small></dd>
-          </div>
-          <div>
-            <dt>Packaging
-              <app-help title="Packaging" text="How the order is packed: packets in one bundle, bundles in one container. A container is the unit Zen Foods hands to a distributor." />
-            </dt>
-            <dd>{{ o.packaging || 'Default' }}<small>{{ o.packetsPerBundle }} packets / bundle · {{ o.bundlesPerContainer }} bundles / container</small></dd>
-          </div>
-          @if (o.readyContainers != null) {
+        <dl class="facts facts--head">
+          <div><dt>Order no.</dt><dd><strong>{{ multi(d) ? (o.groupRef ?? o.refNo) : o.refNo }}</strong></dd></div>
+          <div><dt>Date of order</dt><dd>{{ date(o.date) }}</dd></div>
+          <div><dt>Wanted date</dt><dd>{{ o.dueDate ? date(o.dueDate) : '-' }}@if (o.overdue) { <small class="tentative">late</small> }</dd></div>
+          @if (!forManufacturer()) {
             <div>
-              <dt>Ready and loaded
-                <app-help title="Ready and loaded" text="What the factory made ready and loaded at dispatch: it may be more or less than ordered, and it is what is paid for. Damaged in production stayed at the factory." />
+              <dt>Ready by
+                <app-help title="Ready by" text="The manufacturer's estimate of when the goods will be ready. It stays tentative until the last production step is reported." />
               </dt>
-              <dd>{{ unitLabel(o.readyContainers, o.containerUnit ?? o.product.containerUnit) }}
-                <small>{{ o.readyContainers - o.containers > 0 ? '+' : '' }}{{ o.readyContainers - o.containers }} vs ordered{{ o.productionDamaged ? ' · ' + o.productionDamaged + ' damaged in production' : '' }}</small></dd>
+              <dd>{{ o.readyDate ? date(o.readyDate) : '-' }}
+                @if (o.readyDate && !d.ready) { <small class="tentative">(tentative)</small> }
+                @if (d.ready) { <small>Ready now</small> }
+              </dd>
             </div>
           }
+          <div>
+            <dt>Expected date by manufacturer
+              <app-help title="Expected date by manufacturer" text="When the goods should be delivered: the manufacturer's ready date plus the transit days set on Settings & Data." />
+            </dt>
+            <dd>{{ d.expectedDate ? date(d.expectedDate) : '-' }}@if (d.expectedDate && !deliveredOn(d)) { <small>ready date + {{ d.transitDays }} day{{ d.transitDays === 1 ? '' : 's' }} on the road</small> }</dd>
+          </div>
+          @if (deliveredOn(d); as on) {
+            <div><dt>Delivered on</dt><dd>{{ date(on) }}</dd></div>
           }
           @if (!forDistributor()) { <div><dt>Manufacturer</dt><dd>{{ o.manufacturer.name }}</dd></div> }
-          <div><dt>Deliver to</dt><dd>{{ o.destination === 'Warehouse' ? 'Zen Foods warehouse' : (o.distributor?.name ?? '-') }}</dd></div>
-          @if (o.groupRef) {
-            <div>
-              <dt>Distributor order
-                <app-help title="Distributor order" text="The distributor ordered several products together under this number. Each product is its own production order with the factory that makes it." />
-              </dt>
-              <dd>{{ o.groupRef }}</dd>
-            </div>
+          @if (!forManufacturer()) {
+            <div><dt>Deliver to</dt><dd>{{ o.destination === 'Warehouse' ? 'Zen Foods warehouse' : (o.distributor?.name ?? '-') }}</dd></div>
           }
         </dl>
+        <div class="summary">
+          <div>
+            <span>Product{{ multi(d) ? 's' : '' }}</span>
+            <strong>{{ multi(d) ? d.lines.length + ' products' : o.product.name }}</strong>
+            <small>{{ multi(d) ? productNames(d) : o.product.sku }}</small>
+          </div>
+          <div>
+            <span>Total quantity</span>
+            <strong>{{ unitLabel(sumOf(d, 'containers'), o.containerUnit ?? o.product.containerUnit) }}</strong>
+            <small>{{ num(sumOf(d, 'bundles')) }} bundles · {{ num(sumOf(d, 'packets')) }} packets</small>
+          </div>
+          @if (hasMoney(o)) {
+            <div>
+              <span>Amount</span>
+              <strong>{{ money(sumOf(d, 'value')) }}</strong>
+              <small>@if (dispatched(d)) { {{ money(payableValue(d)) }} on the ready containers } @else { Advance {{ o.advancePct }}% · {{ money(sumOf(d, 'advanceAmount')) }} }</small>
+            </div>
+          }
+        </div>
+      </section>
+
+      <section>
+        <h4>Order breakup
+          <app-help title="Order breakup" text="Each product of the order: its price per packet, how it is packed (packets in a bundle, bundles in a container), the containers ordered, the packets in total and the amount." />
+        </h4>
+        <div class="grid-wrap">
+          <table class="mini">
+            <thead>
+              <tr>
+                <th>SKU · Product</th>
+                @if (hasMoney(o)) { <th>Rate / packet</th> }
+                <th>Bundles</th>
+                <th>Containers</th>
+                @if (dispatched(d)) { <th>Ready</th> }
+                <th>Total packets</th>
+                @if (hasMoney(o)) { <th>Amount</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of linesOf(d); track l.id) {
+                <tr>
+                  <td><strong>{{ l.product.sku }}</strong> · {{ l.product.name }}<small>{{ l.packaging || 'Standard packing' }}{{ multi(d) ? ' · ' + l.refNo : '' }}</small></td>
+                  @if (hasMoney(o)) { <td>{{ amount(l.rate) }}</td> }
+                  <td>{{ num(l.bundles) }}<small>{{ l.packetsPerBundle }} packets per bundle</small></td>
+                  <td>{{ num(l.containers) }}<small>{{ l.bundlesPerContainer }} bundles each</small></td>
+                  @if (dispatched(d)) { <td>{{ l.readyContainers ?? '-' }}@if (l.productionDamaged) { <small>{{ l.productionDamaged }} damaged</small> }</td> }
+                  <td>{{ num(l.packets) }}</td>
+                  @if (hasMoney(o)) { <td><strong>{{ money(lineValue(l)) }}</strong></td> }
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Total</td>
+                @if (hasMoney(o)) { <td></td> }
+                <td>{{ num(sumOf(d, 'bundles')) }}</td>
+                <td>{{ num(sumOf(d, 'containers')) }}</td>
+                @if (dispatched(d)) { <td>{{ num(readySum(d)) }}</td> }
+                <td>{{ num(sumOf(d, 'packets')) }}</td>
+                @if (hasMoney(o)) { <td>{{ money(payableValue(d)) }}</td> }
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </section>
 
       @if (o.transport; as t) {
@@ -438,30 +554,6 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
         </section>
       }
 
-      <section>
-        <h4>Dates</h4>
-        <dl class="facts">
-          <div><dt>Ordered</dt><dd>{{ date(o.date) }}</dd></div>
-          <div><dt>Wanted by</dt><dd>{{ o.dueDate ? date(o.dueDate) : '-' }}@if (o.overdue) { <small class="tentative">late</small> }</dd></div>
-          <div>
-            <dt>Ready by
-              <app-help title="Ready by" text="The manufacturer's estimate of when the goods will be ready. It stays tentative until the last production step is reported." />
-            </dt>
-            <dd>{{ o.readyDate ? date(o.readyDate) : '-' }}
-              @if (o.readyDate && !d.ready) { <small class="tentative">(tentative)</small> }
-              @if (d.ready) { <small>Ready now</small> }
-            </dd>
-          </div>
-          @if (d.expectedDate && o.status === 'Accepted' && o.receivedContainers < o.containers) {
-            <div>
-              <dt>Expected
-                <app-help title="Expected" text="When the goods should reach the distributor: the ready date plus the transit days set on Settings & Data." />
-              </dt>
-              <dd>{{ date(d.expectedDate) }}<small>ready by + {{ d.transitDays }} day{{ d.transitDays === 1 ? '' : 's' }} on the road</small></dd>
-            </div>
-          }
-        </dl>
-      </section>
 
       @if (hasMoney(o)) {
         <section>
@@ -478,10 +570,6 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
               <span class="formula__total">= <strong>{{ money(l.value) }}</strong></span>
             </div>
           }
-          <dl class="facts">
-            <div><dt>Order value</dt><dd>{{ money(sumOf(d, 'value')) }}@if (dispatched(d)) { <small>{{ money(payableValue(d)) }} on the ready containers</small> }</dd></div>
-            <div><dt>Advance {{ o.advancePct }}%</dt><dd>{{ money(sumOf(d, 'advanceAmount')) }}</dd></div>
-          </dl>
         </section>
       }
 
@@ -574,7 +662,7 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor'>('ORDER_AUDIENCE'
         </section>
       }
 
-      @if (hasMoney(o) && (o.status === 'Accepted' || d.invoices.length)) {
+      @if (hasMoney(o) && !forManufacturer() && (o.status === 'Accepted' || d.invoices.length)) {
         <section>
           <h4>Manufacturer invoices
             <app-help title="Manufacturer invoices" text="The manufacturer's invoices to Zen Foods on this order: the advance, and the balance once the goods are ready. Each has a due date; Finance signs and pays it into the accounts printed on it." />
@@ -694,6 +782,8 @@ export class OrderDetail {
   private audience = inject(ORDER_AUDIENCE, { optional: true });
   /** a distributor login, or staff on the distributor's page: never the manufacturer, its price or its invoices */
   protected forDistributor = computed(() => this.role() === 'Distributor' || this.audience === 'Distributor');
+  /** a manufacturer login, or staff on the manufacturer portal: no distributor details, no invoice section */
+  protected forManufacturer = computed(() => this.role() === 'Manufacturer' || this.audience === 'Manufacturer');
   /** both partners and the staff who run orders may attach the signed voucher */
   protected canUpload = computed(() => ['Admin', 'Manufacturing', 'Distribution', 'Manufacturer', 'Distributor'].includes(this.role()));
   /** the manufacturer (or staff for it) raises its invoices */
@@ -732,7 +822,14 @@ export class OrderDetail {
   protected hasMoney = (o: ProductionOrder) => !this.forDistributor() && typeof o.value === 'number';
   /** the manufacturer's invoice copies stay off the distributor's view */
   protected docsOf = (d: OrderDetailData) => (this.forDistributor() ? d.documents.filter((f) => f.kind !== 'INVOICE') : d.documents);
-  private linesOf = (d: OrderDetailData) => (d.lines?.length ? d.lines : [d.order]);
+  protected linesOf = (d: OrderDetailData) => (d.lines?.length ? d.lines : [d.order]);
+  protected productNames = (d: OrderDetailData) => this.linesOf(d).map((l) => l.product.name).join(', ');
+  /** the day the last load arrived, once everything ordered is received */
+  protected deliveredOn = (d: OrderDetailData): string | null => {
+    const got = d.shipments.filter((s) => s.receivedDate);
+    if (!got.length || this.linesOf(d).some((l) => l.receivedContainers < (l.readyContainers ?? l.containers))) return null;
+    return got.map((s) => s.receivedDate!).sort().pop() ?? null;
+  };
   /** the factory recorded the ready quantities (Ready to Dispatch) */
   protected dispatched = (d: OrderDetailData) => this.linesOf(d).some((l) => l.readyContainers != null);
   protected readySum = (d: OrderDetailData) => this.linesOf(d).reduce((n, l) => n + (l.readyContainers ?? 0), 0);

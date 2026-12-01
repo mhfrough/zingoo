@@ -12,6 +12,8 @@ import { ExpenseBillForm } from './expense-bill-form';
 import { SettleForm } from './settle-form';
 import { OrderReasonForm } from '../factory/answer-forms';
 import { printVoucher } from '../../shared/print';
+import { invoiceStamp } from '../factory/vouchers';
+import { richToPlain } from '../../ui/rich-text';
 import { SettingsStore } from '../../core/settings.store';
 
 /** `YYYY-MM` -> "Nov 2026" for the period selector */
@@ -312,13 +314,28 @@ export class Accounting {
         ...(d.taxAmount ? [['Sales tax', fmtMoney(d.taxAmount)] as [string, string]] : []),
         ...(d.whtAmount ? [['Withholding', fmtMoney(d.whtAmount)] as [string, string]] : []),
         ['Paid', fmtMoney(d.paid)], ['Status', d.status], ...(d.rejectReason ? [['Reason', d.rejectReason] as [string, string]] : []),
-        ...(d.note ? [['Note', d.note] as [string, string]] : []),
       ],
       table: lines.length ? {
         head: ['Item', 'Quantity', 'Packets', `Price / packet (${cur})`, `Amount (${cur})`],
         rows: lines.map((l) => [`${l.sku} · ${l.name}`, `${l.qty} ${l.uom === 'Cartons' ? 'bundles' : l.uom.toLowerCase()}`, String(l.packs), String(l.sellPrice), (l.packs * l.sellPrice).toFixed(2)]),
       } : undefined,
-      note: income ? undefined : `Approvals: ${d.signatures.length} of ${d.requiredSignatures}.`,
+      note: [d.note ? richToPlain(d.note) : '', income ? '' : `Approvals: ${d.signatures.length} of ${d.requiredSignatures}.`].filter(Boolean).join(' ') || undefined,
+      invoice: {
+        from: income ? { name: this.store.settings()?.companyName ?? 'Zen Foods' } : { name: d.party },
+        to: income ? { name: d.party, lines: [d.customerTaxId ? `Tax ID ${d.customerTaxId}` : '', d.region ?? ''] } : { name: this.store.settings()?.companyName ?? 'Zen Foods' },
+        meta: [
+          [income ? 'Invoice date' : 'Bill date', fmtDate(d.date)], ['Due date', d.dueDate ? fmtDate(d.dueDate) : 'On receipt'],
+          [income ? 'Order / PO' : 'Bill type', (income ? d.orderRef : d.billType) || '-'], ['Zingoo ref.', d.refNo],
+        ],
+        totals: [
+          ...(d.taxAmount ? [{ label: 'Sales tax', value: fmtMoney(d.taxAmount) }] : []),
+          ...(d.whtAmount ? [{ label: 'Withholding', value: '− ' + fmtMoney(d.whtAmount) }] : []),
+          { label: `Total${cur !== 'PKR' && d.foreignAmount ? ` (${cur} ${d.foreignAmount})` : ''}`, value: fmtMoney(d.amount), strong: true },
+        ],
+        paid: fmtMoney(d.paid),
+        balance: fmtMoney(Math.max(0, d.due)),
+        status: invoiceStamp(d.amount, d.paid, d.dueDate, d.status !== 'Draft' && d.status !== 'Rejected', d.status),
+      },
     });
   }
 

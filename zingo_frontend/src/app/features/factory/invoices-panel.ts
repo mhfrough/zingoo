@@ -4,7 +4,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { SettingsStore } from '../../core/settings.store';
 import { errorText } from '../../shared/errors';
 import { docDate, subLine, Tone, fmtAmount, fmtAmount2, fmtDate, fmtMoney, fmtNumber, productLabel, dueCountdown, dueTone } from '../../shared/format';
-import { Btn, ConfirmService, DataTable, Field, MoneyInput, Offcanvas, RichText, RowAction, RowActionEvent, Select, TableColumn, ToastService } from '../../ui';
+import { Btn, ConfirmService, DataTable, Field, FileInput, MoneyInput, Offcanvas, PaidLine, PaySummary, RichText, RowAction, RowActionEvent, Select, TableColumn, ToastService } from '../../ui';
+import { AttachmentMeta, AttachmentsApi } from '../../core/attachments.api';
 import { FormModal } from '../ops/form-modal';
 import { OrderReasonForm } from './answer-forms';
 import { DistInvoice, FactoryApi, Shipment } from './factory.api';
@@ -149,13 +150,17 @@ export class SalesInvoiceForm extends FormModal {
 @Component({
   selector: 'app-invoice-payment-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, Select],
+  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, Select, FileInput, PaySummary],
   template: `
     <app-offcanvas #oc [(open)]="open" [title]="inv() ? 'Payment for ' + inv()!.refNo : 'Record payment'" [subtitle]="inv()?.distributor?.name ?? ''" size="md" [dirty]="form.dirty">
       @if (error()) {
         <div class="notice" data-tone="danger" role="alert">{{ error() }}</div>
       }
       <form [id]="formId" [formGroup]="form" (ngSubmit)="submit()" class="form-grid" novalidate>
+        @if (inv(); as i) {
+          <app-pay-summary [total]="i.amount" [paid]="i.paid" [amount]="amountNow()" [history]="history()"
+            (fill)="form.controls.amount.setValue($event); form.markAsDirty()" (proof)="openProof($event)" />
+        }
         <app-field label="Amount (PKR)" [required]="true" [hint]="'Due ' + money(inv()?.due ?? 0)"><app-money-input formControlName="amount" /></app-field>
         <app-field label="Date" [required]="true"><input type="date" formControlName="date" [max]="maxDate" /></app-field>
         <app-field label="Method" [required]="true">
@@ -174,6 +179,7 @@ export class SalesInvoiceForm extends FormModal {
           </app-select>
         </app-field>
         <app-field label="Reference" [wide]="true"><input type="text" formControlName="reference" maxlength="80" autocomplete="off" /></app-field>
+        <app-field label="Proof of payment" [wide]="true" hint="Bank slip or transfer screenshot: picture or PDF, 5 MB at most"><app-file-input formControlName="proof" /></app-field>
       </form>
       <ng-container offcanvasFooter>
         <button appBtn type="button" (click)="oc.requestClose()">Cancel</button>
@@ -193,17 +199,24 @@ export class InvoicePaymentForm extends FormModal {
   protected money = fmtMoney;
   readonly form = this.fb.nonNullable.group({
     amount: [0, [Validators.required, Validators.min(0.01)]], date: [today(), Validators.required], method: ['Bank Transfer', Validators.required],
-    toAccount: [''], reference: [''],
+    toAccount: [''], reference: [''], proof: this.fb.control<AttachmentMeta | null>(null),
   });
+  protected amountNow = toSignal(this.form.controls.amount.valueChanges, { initialValue: 0 });
+  protected history = computed<PaidLine[]>(() => (this.inv()?.payments ?? []).map((p) => ({ ref: p.refNo, date: p.date, amount: p.amount, method: p.method, proofId: p.proofId, proofName: p.proofName })));
+  private files = inject(AttachmentsApi);
+  protected openProof(h: PaidLine) {
+    if (h.proofId) this.files.download({ id: h.proofId, name: h.proofName || 'proof' }).subscribe({ error: (e) => this.error.set(errorText(e)) });
+  }
 
   protected reset() {
-    this.form.reset({ amount: this.inv()?.due ?? 0, date: today(), method: this.methods()[0] ?? 'Bank Transfer', toAccount: this.accounts()[0] ?? '', reference: '' });
+    this.form.reset({ amount: this.inv()?.due ?? 0, date: today(), method: this.methods()[0] ?? 'Bank Transfer', toAccount: this.accounts()[0] ?? '', reference: '', proof: null });
   }
 
   protected request() {
     const v = this.form.getRawValue();
     return this.factory.payInvoice(this.inv()!.id, {
       amount: Number(v.amount), date: v.date, method: v.method, ...(v.toAccount ? { toAccount: v.toAccount } : {}), ...(v.reference.trim() ? { reference: v.reference.trim() } : {}),
+      ...(v.proof ? { proofId: v.proof.id } : {}),
     });
   }
 

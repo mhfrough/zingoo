@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { ReactiveFormsModule, Validators } from '@angular/forms';
 import { SettingsStore } from '../../core/settings.store';
 import { fmtMoney } from '../../shared/format';
-import { Btn, Field, MoneyInput, Offcanvas, Select } from '../../ui';
+import { Btn, Field, FileInput, MoneyInput, Offcanvas, Select } from '../../ui';
+import { AttachmentMeta } from '../../core/attachments.api';
 import { FormModal } from '../ops/form-modal';
 import { ExportsApi } from './exports.api';
 import { ExportRow } from './models';
@@ -13,7 +14,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'app-export-cost-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, Select],
+  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, Select, FileInput],
   template: `
     <app-offcanvas #oc [(open)]="open" title="Pay export costs"
                [subtitle]="shipment() ? shipment()!.refNo + ' · ' + shipment()!.buyer : ''" size="lg" [dirty]="form.dirty">
@@ -36,6 +37,7 @@ const today = () => new Date().toISOString().slice(0, 10);
           </app-select>
         </app-field>
         <app-field label="Reference" [wide]="true"><input type="text" formControlName="note" maxlength="200" autocomplete="off" /></app-field>
+        <app-field label="Proof of payment" [wide]="true" hint="Receipt, slip or transfer screenshot: picture or PDF, 5 MB at most"><app-file-input formControlName="proof" /></app-field>
       </form>
       <ng-container offcanvasFooter>
         <button appBtn type="button" (click)="oc.requestClose()">Cancel</button>
@@ -56,14 +58,16 @@ export class ExportCostForm extends FormModal {
     amount: [0, [Validators.required, Validators.min(0.01)]],
     method: ['Bank Transfer'],
     note: [''],
+    proof: this.fb.control<AttachmentMeta | null>(null),
   });
 
   protected reset() {
-    this.form.reset({ date: today(), amount: Number(this.shipment()?.costDue ?? 0), method: 'Bank Transfer', note: '' });
+    this.form.reset({ date: today(), amount: Number(this.shipment()?.costDue ?? 0), method: 'Bank Transfer', note: '', proof: null });
   }
 
   protected request() {
-    return this.exportsApi.payCosts(this.shipment()!.id, this.form.getRawValue());
+    const { proof, ...v } = this.form.getRawValue();
+    return this.exportsApi.payCosts(this.shipment()!.id, { ...v, ...(proof ? { proofId: proof.id } : {}) });
   }
 
   protected successMessage() {

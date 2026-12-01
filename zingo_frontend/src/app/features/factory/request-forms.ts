@@ -1,12 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { Observable, of, switchMap } from 'rxjs';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule, Validators } from '@angular/forms';
 import { SettingsStore } from '../../core/settings.store';
 import { fmtMoney } from '../../shared/format';
-import { Btn, Field, RefInput, MoneyInput, Offcanvas, RichText, Select, SelectOption } from '../../ui';
+import { Btn, Field, FileInput, RefInput, MoneyInput, Offcanvas, PaidLine, PaySummary, RichText, Select, SelectOption, ToastService } from '../../ui';
+import { ATTACHMENT_ACCEPT, ATTACHMENT_MAX_BYTES, AttachmentMeta } from '../../core/attachments.api';
+import { errorText } from '../../shared/errors';
 import { FormModal } from '../ops/form-modal';
 import { Manufacturer } from '../ops/models';
-import { FactoryApi, PaymentRequest, PositionRow } from './factory.api';
+import { FactoryApi, OrderDoc, PaymentRequest, PositionRow } from './factory.api';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -44,6 +47,9 @@ const today = () => new Date().toISOString().slice(0, 10);
         </app-field>
         <app-field label="Invoice no." [required]="true" help="Filled in with the next invoice number. Type your own if you have one; it must not be used already.">
           <app-ref-input formControlName="invoiceNo" kind="mfrInvoice" />
+        </app-field>
+        <app-field label="Your invoice copy" hint="PDF or photo, 5 MB at most (optional). Zen Foods sees it with the request.">
+          <input type="file" [accept]="accept" (change)="pick($event)" />
         </app-field>
         <app-field label="Note" [wide]="true"><app-rich-text formControlName="note" [max]="500" [storeMax]="500" /></app-field>
       </form>
@@ -110,14 +116,32 @@ export class PaymentRequestForm extends FormModal {
     const first = this.orderId() ?? this.orderOptions()[0]?.value ?? '';
     this.form.reset({ orderId: first, kind: this.kind(), amount: 0, date: today(), bankAccount: def?.account ?? '', invoiceNo: '', note: '' });
     this.fillAmount();
+    this.file.set(null);
+  }
+
+  protected accept = ATTACHMENT_ACCEPT;
+  private file = signal<File | null>(null);
+  protected pick(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0] ?? null;
+    if (f && f.size > ATTACHMENT_MAX_BYTES) {
+      this.error.set('The invoice copy is larger than 5 MB.');
+      (e.target as HTMLInputElement).value = '';
+      this.file.set(null);
+      return;
+    }
+    this.file.set(f);
   }
 
   protected request() {
     const v = this.form.getRawValue();
-    return this.factory.request({
+    const f = this.file();
+    // the invoice copy goes on the order first (the manufacturer and Zen Foods see it there), then the request points to it
+    const upload: Observable<OrderDoc | null> = f ? this.factory.addOrderDoc(v.orderId, f, 'INVOICE') : of(null);
+    return upload.pipe(switchMap((doc) => this.factory.request({
       orderId: v.orderId, kind: v.kind, amount: Number(v.amount), date: v.date, bankAccount: v.bankAccount,
       ...(v.invoiceNo.trim() ? { invoiceNo: v.invoiceNo.trim(), refNo: v.invoiceNo.trim() } : {}), ...(v.note.trim() ? { note: v.note.trim() } : {}),
-    });
+      ...(doc ? { invoiceFileId: doc.id } : {}),
+    })));
   }
 
   protected successMessage() {
@@ -129,7 +153,7 @@ export class PaymentRequestForm extends FormModal {
 @Component({
   selector: 'app-pay-request-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, RichText, Select],
+  imports: [ReactiveFormsModule, Offcanvas, Field, Btn, MoneyInput, RichText, Select, FileInput, PaySummary],
   template: `
     <app-offcanvas #oc [(open)]="open" [title]="req() ? 'Pay ' + req()!.refNo : 'Pay request'" [subtitle]="subject()" size="lg" [dirty]="form.dirty">
       @if (error()) {
@@ -142,6 +166,10 @@ export class PaymentRequestForm extends FormModal {
         </div>
       }
       <form [id]="formId" [formGroup]="form" (ngSubmit)="submit()" class="form-grid" novalidate>
+        @if (req(); as r) {
+          <app-pay-summary [total]="r.amount" [paid]="r.paid" [amount]="amountNow()" [history]="history()"
+            (fill)="form.controls.amount.setValue($event); form.markAsDirty()" (proof)="openProof($event)" />
+        }
         <app-field label="Amount (PKR)" [required]="true" [hint]="'Due ' + money(req()?.due ?? 0)" [error]="invalid('amount') ? 'Enter an amount' : null">
           <app-money-input formControlName="amount" />
         </app-field>
@@ -162,6 +190,9 @@ export class PaymentRequestForm extends FormModal {
           </app-select>
         </app-field>
         <app-field label="Transfer / cheque ref."><input type="text" formControlName="reference" maxlength="80" autocomplete="off" /></app-field>
+        <app-field label="Proof of payment" [wide]="true" hint="Bank slip or transfer screenshot: picture or PDF, 5 MB at most. The manufacturer can open it.">
+          <app-file-input formControlName="proof" />
+        </app-field>
         <app-field label="Note" [wide]="true"><app-rich-text formControlName="note" [max]="500" [storeMax]="500" /></app-field>
       </form>
       <ng-container offcanvasFooter>
@@ -192,12 +223,22 @@ export class PayRequestForm extends FormModal {
     fromAccount: [''],
     reference: [''],
     note: [''],
+    proof: this.fb.control<AttachmentMeta | null>(null),
   });
+  protected amountNow = toSignal(this.form.controls.amount.valueChanges, { initialValue: 0 });
+  /** the earlier payments on this invoice, for the part-payment summary */
+  protected history = computed<PaidLine[]>(() => (this.req()?.payments ?? []).map((p) => ({
+    ref: p.refNo, date: p.date, amount: p.amount, method: p.method, proofId: p.proofId ? p.id : null, proofName: p.proofName,
+  })));
+  private notify = inject(ToastService);
+  protected openProof(h: PaidLine) {
+    if (h.proofId) this.factory.requestProof(h.proofId, h.proofName || 'proof').subscribe({ error: (e) => this.notify.error(errorText(e)) });
+  }
 
   protected reset() {
     this.form.reset({
       amount: this.req()?.due ?? 0, date: today(), method: this.methods()[0] ?? 'Bank Transfer',
-      fromAccount: this.accounts()[0] ?? '', reference: '', note: '',
+      fromAccount: this.accounts()[0] ?? '', reference: '', note: '', proof: null,
     });
   }
 
@@ -206,6 +247,7 @@ export class PayRequestForm extends FormModal {
     return this.factory.payRequest(this.req()!.id, {
       amount: Number(v.amount), date: v.date, method: v.method, ...(v.fromAccount ? { fromAccount: v.fromAccount } : {}),
       ...(v.reference.trim() ? { reference: v.reference.trim() } : {}), ...(v.note.trim() ? { note: v.note.trim() } : {}),
+      ...(v.proof ? { proofId: v.proof.id } : {}),
     });
   }
 

@@ -8,6 +8,7 @@ import { LookupsService } from '../setup/lookups.service';
 import { SettingsService } from '../setup/setup.service';
 import { CreateBatchDto, CreateMfrPaymentDto, UpdateBatchDto } from './manufacturing.dto';
 import { ManufacturerPayment, ProductionBatch } from './manufacturing.entities';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 @Injectable()
 export class BatchesService {
@@ -119,7 +120,9 @@ export class MfrPaymentsService {
       if (dto.amount > due + 0.001) throw new BadRequestException(`Payment cannot exceed the open balance of PKR ${due}.`);
 
       const refNo = opts.refNo ?? (await nextRef(em, ManufacturerPayment, 'MP', 3));
-      const pay = await em.save(em.create(ManufacturerPayment, { ...dto, refNo, method: dto.method ?? 'Bank Transfer' }));
+      const proof = await proofOf(em, dto.proofId);
+      const pay = await em.save(em.create(ManufacturerPayment, { ...dto, ...proof, refNo, method: dto.method ?? 'Bank Transfer' }));
+      await bindProof(em, proof, 'MFR_BATCH_PAYMENT', pay.id);
       await this.posting.syncMfrPayment(em, pay.id);
       return pay;
     });

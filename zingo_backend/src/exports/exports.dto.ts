@@ -53,6 +53,8 @@ export class ExportReceiptDto {
   @IsNumber() @IsPositive() fxRate: number;
   @IsOptional() @IsString() method?: string;
   @IsOptional() @IsString() note?: string;
+  /** an uploaded proof of the payment (bank slip, transfer screenshot) */
+  @IsOptional() @IsUUID() proofId?: string;
 }
 
 /** PKR paid for the seller-side logistics costs. */
@@ -61,6 +63,8 @@ export class ExportCostPaymentDto {
   @IsNumber() @IsPositive() amount: number;
   @IsOptional() @IsString() method?: string;
   @IsOptional() @IsString() note?: string;
+  /** an uploaded proof of the payment (bank slip, transfer screenshot) */
+  @IsOptional() @IsUUID() proofId?: string;
 }
 
 /** Finance lets an order ship over the credit limit or with invoices overdue */

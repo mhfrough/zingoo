@@ -19,6 +19,7 @@ import {
   AccountingDocument, InvoiceLine, AccountingSettlement, Approval, ChequeStatus, FinanceEntry, FinanceEntryStream, FundingRepayment,
   InvestorType,
 } from './finance.entities';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -657,7 +658,9 @@ export class AccountingService {
       if (due <= 0) throw new BadRequestException('This document has nothing left to settle.');
       if (dto.amount > due + 0.001) throw new BadRequestException(`Enter an amount within the open balance of PKR ${due}.`);
       const refNo = opts.refNo ?? (await nextRef(em, AccountingSettlement, 'PAY', 3));
-      const s = await em.save(em.create(AccountingSettlement, { ...dto, refNo, documentId: id, method: dto.method ?? 'Bank Transfer' }));
+      const proof = await proofOf(em, dto.proofId);
+      const s = await em.save(em.create(AccountingSettlement, { ...dto, ...proof, refNo, documentId: id, method: dto.method ?? 'Bank Transfer' }));
+      await bindProof(em, proof, 'SETTLEMENT', s.id);
       await this.posting.syncSettlement(em, s.id);
       return this.findOne(id, em);
     });

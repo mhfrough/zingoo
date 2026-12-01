@@ -14,6 +14,7 @@ import { DistributorInvoice, DistributorInvoiceLine, DistributorInvoicePayment }
 import { ShipmentUser } from './shipments.service';
 import { ProductionShipment } from './shipments.entities';
 import { creditsByShipment } from './delivery-claims.service';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso: string, days: number) => {
@@ -154,10 +155,12 @@ export class DistInvoicesService {
       if (dto.toAccount) await this.lookups.assertActive('BANK_ACCOUNT', dto.toAccount, em);
       const s = await this.settings.get(em);
       const refNo = await nextRef(em, DistributorInvoicePayment, s.docPrefixes['distReceipt'] ?? 'DRC', 3);
+      const proof = await proofOf(em, dto.proofId);
       const p = await em.save(em.create(DistributorInvoicePayment, {
         refNo, date: dto.date, invoiceId: id, amount: round2(dto.amount), method: dto.method, toAccount: dto.toAccount ?? null,
-        reference: dto.reference?.trim() || null, note: dto.note?.trim() || null,
+        reference: dto.reference?.trim() || null, note: dto.note?.trim() || null, ...proof,
       }));
+      await bindProof(em, proof, 'DIST_INVOICE_PAYMENT', p.id);
       await this.posting.syncDistInvoicePayment(em, p.id);
       await this.orderMoney.syncApplied(em, inv.distributorId);
       const left = round2(shaped.due - dto.amount);

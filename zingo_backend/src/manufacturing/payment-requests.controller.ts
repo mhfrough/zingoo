@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Request } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Request, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Read, Roles, Write } from '../auth/roles.decorator';
 import { SignDto } from '../finance/finance.dto';
@@ -66,6 +67,21 @@ export class PaymentRequestsController {
   @Write('finance')
   reject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @Request() req: any) {
     return this.service.reject(id, dto.reason, req.user);
+  }
+
+  @Get('payments/:pid/proof')
+  @Read('manufacturing', 'finance', 'factory')
+  @ApiOperation({ summary: 'The proof of one payment (the manufacturer sees the proofs of payments on its own invoices)' })
+  async proof(@Request() req: any, @Param('pid', ParseUUIDPipe) pid: string, @Res() res: Response) {
+    const a = await this.service.proof(req.user, pid);
+    res.set({
+      'Content-Type': a.mime,
+      'Content-Length': String(a.size),
+      'Content-Disposition': `attachment; filename="${encodeURIComponent(a.name)}"; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, max-age=0, no-store',
+    });
+    res.end(a.data);
   }
 
   @Post(':id/pay')

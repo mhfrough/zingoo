@@ -4,7 +4,8 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { SettingsStore } from '../../core/settings.store';
 import { errorText } from '../../shared/errors';
 import { fmtMoney } from '../../shared/format';
-import { Btn, Field, MoneyInput, Offcanvas, RichText, Select, TabItem, Tabs, Tag } from '../../ui';
+import { Btn, Field, FileInput, MoneyInput, Offcanvas, RichText, Select, TabItem, Tabs, Tag } from '../../ui';
+import { AttachmentMeta } from '../../core/attachments.api';
 import { FinanceApi } from '../finance/finance.api';
 import { AccountingDoc, Currency } from '../finance/models';
 import { FormModal } from '../ops/form-modal';
@@ -43,7 +44,7 @@ type LineForm = ReturnType<typeof lineGroup>;
 @Component({
   selector: 'app-income-invoice-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Offcanvas, Field, MoneyInput, Btn, Tabs, Tag, RichText, Select],
+  imports: [ReactiveFormsModule, Offcanvas, Field, MoneyInput, Btn, Tabs, Tag, RichText, Select, FileInput],
   styles: `
     .step {
       display: flex;
@@ -278,6 +279,7 @@ type LineForm = ReturnType<typeof lineGroup>;
               <section class="block">
                 <header><h3>Internal notes</h3></header>
                 <app-field label="Notes"><app-rich-text formControlName="note" [max]="2000" placeholder="Commercial notes, special terms, discount approval, references" /></app-field>
+                <app-field label="Supporting document" hint="Signed invoice, PO or delivery proof: picture or PDF, 5 MB at most"><app-file-input formControlName="attachment" label="Attach document" /></app-field>
               </section>
             </div>
           }
@@ -426,6 +428,7 @@ export class IncomeInvoiceForm extends FormModal {
     deliveryProof: [''],
     salesOwner: [''],
     note: [''],
+    attachment: [null as AttachmentMeta | null],
     lines: this.nfb.array<LineForm>([]),
     discount: [0, Validators.min(0)],
     salesTaxPct: [0],
@@ -493,7 +496,7 @@ export class IncomeInvoiceForm extends FormModal {
       date: d?.date ?? today(), party: d?.party ?? '', customerTaxId: d?.customerTaxId ?? '', region: d?.region ?? '',
       currency: d?.currency ?? 'PKR', fxRate: Number(d?.fxRate ?? 1), paymentDays: days, dueDate: d?.dueDate ?? addDays(today(), days),
       receivingAccount: d?.receivingAccount ?? '', orderRef: d?.orderRef ?? '', deliveryStatus: d?.deliveryStatus ?? this.deliveryStatuses()[0] ?? '',
-      deliveryProof: d?.deliveryProof ?? '', salesOwner: d?.salesOwner ?? '', note: d?.note ?? '',
+      deliveryProof: d?.deliveryProof ?? '', salesOwner: d?.salesOwner ?? '', note: d?.note ?? '', attachment: null,
       discount: Number(d?.discount ?? 0), salesTaxPct: Number(d?.salesTaxPct ?? 0), whtPct: Number(d?.whtPct ?? 0),
       sellerCosts: { freight: 0, insurance: 0, customs: 0, packaging: 0, other: 0, ...(d?.sellerCosts ?? {}) },
     }, { emitEvent: false });
@@ -611,7 +614,7 @@ export class IncomeInvoiceForm extends FormModal {
       kind: 'Income', category: v.category, invoiceNo: v.invoiceNo.trim(), date: v.date, party: v.party.trim(), customerTaxId: v.customerTaxId.trim(),
       region: v.region.trim(), currency: v.currency, fxRate: Number(v.fxRate), paymentDays: Number(v.paymentDays) || 0, dueDate: v.dueDate,
       receivingAccount: v.receivingAccount, orderRef: v.orderRef.trim(), deliveryStatus: v.deliveryStatus, deliveryProof: v.deliveryProof.trim(),
-      salesOwner: v.salesOwner.trim(), note: v.note.trim(), lines, discount: Number(v.discount) || 0, salesTaxPct: Number(v.salesTaxPct) || 0,
+      salesOwner: v.salesOwner.trim(), note: v.note.trim(), ...(v.attachment ? { attachmentId: v.attachment.id } : {}), lines, discount: Number(v.discount) || 0, salesTaxPct: Number(v.salesTaxPct) || 0,
       whtPct: Number(v.whtPct) || 0, sellerCosts: Object.fromEntries(Object.entries(v.sellerCosts).map(([k, x]) => [k, Number(x) || 0])),
       // a draft without lines still needs an amount; 0 is fine for a draft
       ...(lines.length ? {} : { foreignAmount: 0 }),

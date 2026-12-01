@@ -3,7 +3,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule, Validators } from '@angular/forms';
 import { SettingsStore } from '../../core/settings.store';
 import { fmtAmount2, fmtMoney } from '../../shared/format';
-import { Btn, Field, MoneyInput, Offcanvas, Select } from '../../ui';
+import { Btn, Field, FileInput, MoneyInput, Offcanvas, Select } from '../../ui';
+import { AttachmentMeta } from '../../core/attachments.api';
 import { FormModal } from '../ops/form-modal';
 import { ExportsApi } from './exports.api';
 import { ExportRow } from './models';
@@ -17,7 +18,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'app-export-collect-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, Offcanvas, Field, MoneyInput, Btn, Select],
+  imports: [ReactiveFormsModule, Offcanvas, Field, MoneyInput, Btn, Select, FileInput],
   template: `
     <app-offcanvas #oc [(open)]="open" title="Collect from the buyer"
                [subtitle]="shipment() ? shipment()!.refNo + ' · ' + shipment()!.buyer : ''" size="lg" [dirty]="form.dirty">
@@ -47,6 +48,7 @@ const today = () => new Date().toISOString().slice(0, 10);
           </app-select>
         </app-field>
         <app-field label="Bank advice / reference" [wide]="true"><textarea formControlName="note" rows="2" maxlength="2000"></textarea></app-field>
+        <app-field label="Proof of payment" [wide]="true" hint="Bank advice, SWIFT copy or slip: picture or PDF, 5 MB at most"><app-file-input formControlName="proof" /></app-field>
       </form>
       @if (preview(); as p) {
         <div class="notice" [attr.data-tone]="p.diff < 0 ? 'warning' : null">
@@ -79,6 +81,7 @@ export class ExportCollectForm extends FormModal {
     fxRate: [1, [Validators.required, Validators.min(0.000001)]],
     method: ['Bank Transfer'],
     note: [''],
+    proof: this.fb.control<AttachmentMeta | null>(null),
   });
 
   private value = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
@@ -93,11 +96,12 @@ export class ExportCollectForm extends FormModal {
 
   protected reset() {
     const s = this.shipment();
-    this.form.reset({ date: today(), foreignAmount: Number(s?.due ?? 0), fxRate: Number(s?.fxRate ?? 1), method: 'Bank Transfer', note: '' });
+    this.form.reset({ date: today(), foreignAmount: Number(s?.due ?? 0), fxRate: Number(s?.fxRate ?? 1), method: 'Bank Transfer', note: '', proof: null });
   }
 
   protected request() {
-    return this.exportsApi.collect(this.shipment()!.id, this.form.getRawValue());
+    const { proof, ...v } = this.form.getRawValue();
+    return this.exportsApi.collect(this.shipment()!.id, { ...v, ...(proof ? { proofId: proof.id } : {}) });
   }
 
   protected successMessage() {

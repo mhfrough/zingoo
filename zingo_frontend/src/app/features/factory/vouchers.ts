@@ -105,42 +105,67 @@ export function dispatchVoucherFor(orders: ProductionOrder[], d: {
   };
 }
 
-/** a manufacturer's payment invoice (advance or balance) */
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** the stamp on an invoice: PAID, PART PAID, OVERDUE, UNPAID (or the state when it is not open) */
+export function invoiceStamp(amount: number, paid: number, dueDate: string | null | undefined, open: boolean, closed?: string): string {
+  if (!open) return (closed ?? 'CLOSED').toUpperCase();
+  if (paid >= amount - 0.01) return 'PAID';
+  if (dueDate && dueDate.slice(0, 10) < todayIso()) return paid > 0 ? 'PART PAID · OVERDUE' : 'OVERDUE';
+  return paid > 0 ? 'PART PAID' : 'UNPAID';
+}
+
+/** a manufacturer's payment invoice (advance or balance) to Zen Foods */
 export function requestVoucher(r: PaymentRequest, company?: string): Voucher {
+  const what = r.kind === 'Advance' ? `Advance${r.order.advancePct ? ` ${r.order.advancePct}%` : ''}` : 'Balance';
+  const lines = [[`${r.order.product.sku} · ${r.order.product.name}`, `Order ${r.order.refNo}`, what, fmtAmount(r.amount)]];
+  const banks = r.banks?.length ? r.banks : [r.bank];
   return {
-    title: `${r.kind} payment request`, ref: r.refNo, company,
-    facts: [
-      ['Date', fmtDate(r.date)], ...(r.dueDate ? [['Due', fmtDate(r.dueDate)] as [string, string]] : []),
-      ['From', r.manufacturer.name], ['Their invoice no.', r.invoiceNo ?? '-'],
-      ['Against order', `${r.order.refNo} · ${r.order.product.sku}`], ['Amount', fmtMoney(r.amount)],
-      ...((r.banks?.length ? r.banks : [r.bank]).map((b, i): [string, string] =>
-        [i === 0 ? 'Pay into' : 'Or into', `${b.bank} · ${b.account} · ${b.title}${b.branch ? ` · ${b.branch}` : ''}`])),
-      ['Status', r.state], ['Approved by seats', r.signatures.length ? r.signatures.join(' + ') : '-'],
-      ...(r.reason ? [['Reason', richToPlain(r.reason)] as [string, string]] : []),
-    ],
-    table: r.payments.length ? {
-      head: ['Payment', 'Date', 'Method', 'Amount (PKR)'],
-      rows: r.payments.map((p) => [p.refNo, fmtDate(p.date), p.method, fmtAmount(p.amount)]),
-      foot: ['Paid', '', '', fmtAmount(r.paid)],
-    } : undefined,
-    note: r.approved && r.due > 0 ? `Still due: ${fmtMoney(r.due)}.` : undefined,
+    title: 'Invoice', ref: r.invoiceNo || r.refNo, company: r.manufacturer.name,
+    facts: [],
+    table: { head: ['Product', 'Order', 'Payment for', 'Amount (PKR)'], rows: lines },
+    note: [
+      `${r.kind} payment on order ${r.order.refNo}.`,
+      r.reason ? `Reason: ${richToPlain(r.reason)}` : '',
+      r.note ? richToPlain(r.note) : '',
+    ].filter(Boolean).join(' '),
+    signatures: ['Issued by (manufacturer)', 'Approved by (Zen Foods)'],
+    invoice: {
+      from: { name: r.manufacturer.name, lines: [r.manufacturer.poc ?? '', r.manufacturer.contact ?? ''] },
+      to: { name: company ?? 'Zen Foods' },
+      meta: [
+        ['Invoice date', fmtDate(r.date)], ['Due date', r.dueDate ? fmtDate(r.dueDate) : 'On receipt'],
+        ['Order', r.order.refNo], ['Zingoo ref.', r.refNo],
+      ],
+      totals: [{ label: 'Invoice total', value: fmtMoney(r.amount), strong: true }],
+      paid: fmtMoney(r.paid),
+      balance: fmtMoney(Math.max(0, r.amount - r.paid)),
+      status: invoiceStamp(r.amount, r.paid, r.dueDate, r.status === 'Submitted', r.status),
+      payments: { head: ['Payment', 'Date', 'Method', 'Reference', 'Amount (PKR)'], rows: r.payments.map((p) => [p.refNo, fmtDate(p.date), p.method, p.reference ?? '-', fmtAmount(p.amount)]) },
+      payTo: banks.map((b) => `${b.bank} · ${b.account} · ${b.title}${b.branch ? ` · ${b.branch}` : ''}`),
+    },
   };
 }
 
 /** a distributor's sales invoice for containers distributed */
 export function salesInvoiceVoucher(i: DistInvoice, company?: string): Voucher {
   return {
-    title: 'Sales invoice', ref: i.refNo, company,
-    facts: [
-      ['Date', fmtDate(i.date)], ['Distributor', i.distributor.name], ['Their invoice no.', i.invoiceNo ?? '-'],
-      ['Due', fmtDate(i.dueDate)], ['Status', i.state], ['Paid', fmtMoney(i.paid)], ['Still due', fmtMoney(i.due)],
-      ...(i.reason ? [['Reason', richToPlain(i.reason)] as [string, string]] : []),
-    ],
+    title: 'Sales invoice', ref: i.invoiceNo || i.refNo, company,
+    facts: [],
     table: {
       head: ['Product', 'Containers', 'Packets', 'Price / packet', 'Amount (PKR)'],
       rows: i.lines.map((l) => [`${l.product.sku} · ${l.product.name}`, fmtNumber(l.containers), fmtNumber(l.packets), fmtAmount2(l.rate), fmtAmount(l.amount)]),
-      foot: ['Total', fmtNumber(i.containers), fmtNumber(i.packets), '', fmtAmount(i.amount)],
     },
-    note: 'Goods held on consignment and sold by the distributor. Prices in PKR.',
+    note: ['Goods held on consignment and sold by the distributor. Prices in PKR.', i.reason ? `Reason: ${richToPlain(i.reason)}` : ''].filter(Boolean).join(' '),
+    invoice: {
+      from: { name: company ?? 'Zen Foods' },
+      to: { name: i.distributor.name, lines: [i.distributor.legalName ?? '', i.distributor.region ?? ''] },
+      meta: [['Invoice date', fmtDate(i.date)], ['Due date', fmtDate(i.dueDate)], ['Containers', fmtNumber(i.containers)], ['Zingoo ref.', i.refNo]],
+      totals: [{ label: `Total · ${fmtNumber(i.packets)} packets`, value: fmtMoney(i.amount), strong: true }],
+      paid: fmtMoney(i.paid),
+      balance: fmtMoney(Math.max(0, i.due)),
+      status: invoiceStamp(i.amount, i.paid, i.dueDate, i.status === 'Verified', i.status === 'Submitted' ? 'Waiting verification' : i.status),
+      payments: { head: ['Payment', 'Date', 'Method', 'Amount (PKR)'], rows: i.payments.map((p) => [p.refNo, fmtDate(p.date), p.method, fmtAmount(p.amount)]) },
+    },
   };
 }

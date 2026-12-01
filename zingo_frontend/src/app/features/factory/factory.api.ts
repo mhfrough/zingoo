@@ -298,7 +298,7 @@ export interface DistInvoice {
   submittedBy: string;
   verifiedBy: string | null;
   lines: DistInvoiceLine[];
-  payments: { id: string; refNo: string; date: string; amount: number; method: string }[];
+  payments: { id: string; refNo: string; date: string; amount: number; method: string; proofId?: string | null; proofName?: string | null }[];
   paid: number;
   /** part of `paid` that came from the distributor's order payments (advance and Pay) */
   fromOrders?: number;
@@ -386,6 +386,8 @@ export interface RequestPayment {
   method: string;
   fromAccount: string | null;
   reference: string | null;
+  proofId?: string | null;
+  proofName?: string | null;
 }
 
 /** A manufacturer's payment request (advance or balance of an order), with approval and payments worked out. */
@@ -534,6 +536,9 @@ export class FactoryApi {
   signRequest = (id: string, seat: 'A' | 'B') => this.api.post<PaymentRequest>(`mfr-payment-requests/${id}/sign`, { seat });
   rejectRequest = (id: string, reason: string) => this.api.post<PaymentRequest>(`mfr-payment-requests/${id}/reject`, { reason });
   payRequest = (id: string, body: unknown) => this.api.post<PaymentRequest>(`mfr-payment-requests/${id}/pay`, body);
+  /** the proof of one payment on a manufacturer invoice (the manufacturer may open the ones on its own invoices) */
+  requestProof = (paymentId: string, name: string) =>
+    this.http.get(`${environment.apiUrl}/mfr-payment-requests/payments/${paymentId}/proof`, { responseType: 'blob' }).pipe(tap((b) => saveBlob(name, b)));
 
   shipments = (filter: { distributorId?: string; manufacturerId?: string } = {}) => this.api.get<Shipment[]>('production-shipments', filter);
   stock = (distributorId?: string) => this.api.get<DistributorStock>('production-shipments/stock', { distributorId });

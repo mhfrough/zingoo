@@ -618,3 +618,130 @@
     transition: translate var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   }
 }
+
+@layer components {
+  /* app-pay-summary: total / paid / this payment / left, a two-colour bar, quick fills, earlier payments */
+  .pay-sum {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--card-radius);
+    background: var(--surface-sunken);
+  }
+
+  .pay-sum__boxes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr));
+    gap: var(--space-2);
+
+    & > div {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+    }
+
+    & > div[data-strong] {
+      border-color: var(--border-strong);
+    }
+
+    & span {
+      color: var(--text-3);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-medium);
+    }
+
+    & strong {
+      font-size: var(--text-lg);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    & strong[data-tone='success'] { color: var(--tone-success-fg); }
+    & strong[data-tone='warning'] { color: var(--tone-warning-fg); }
+    & strong[data-tone='accent'] { color: var(--accent-text); }
+  }
+
+  .pay-sum__bar {
+    display: flex;
+    block-size: 8px;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--slate-100);
+
+    & > span {
+      block-size: 100%;
+      transition: inline-size var(--dur-base) var(--ease-out);
+    }
+  }
+
+  .pay-sum__paid { background: var(--tone-success-fg); }
+  .pay-sum__now { background: var(--accent); }
+
+  .pay-sum__quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+
+    & > span {
+      flex: 1;
+      color: var(--text-2);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
+    }
+  }
+
+  .pay-sum__table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+
+    & th {
+      padding: var(--space-1) var(--space-2);
+      border-block-end: 1px solid var(--border-strong);
+      color: var(--text-3);
+      font-size: var(--text-xs);
+      font-weight: var(--weight-semibold);
+      text-align: start;
+    }
+
+    & td {
+      padding: var(--space-1) var(--space-2);
+      border-block-end: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    & td small {
+      display: block;
+      color: var(--text-3);
+      font-size: var(--text-xs);
+    }
+
+    & :is(th, td):nth-child(3),
+    & :is(th, td):nth-child(4) {
+      text-align: end;
+      white-space: nowrap;
+    }
+  }
+
+  .pay-sum__proof {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tone-info-fg);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+}

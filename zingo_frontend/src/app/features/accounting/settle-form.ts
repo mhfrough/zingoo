@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { AttachmentMeta } from '../../core/attachments.api';
 import { ReactiveFormsModule, Validators } from '@angular/forms';
 import { SettingsStore } from '../../core/settings.store';
 import { fmtMoney } from '../../shared/format';
-import { Btn, Field, MoneyInput, Offcanvas, Select } from '../../ui';
+import { Btn, Field, FileInput, MoneyInput, Offcanvas, PaySummary, Select } from '../../ui';
 import { FinanceApi } from '../finance/finance.api';
 import { AccountingDoc } from '../finance/models';
 import { FormModal } from '../ops/form-modal';
@@ -13,19 +15,18 @@ const today = () => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'app-settle-form',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, Select],
+  imports: [MoneyInput, ReactiveFormsModule, Offcanvas, Field, Btn, Select, FileInput, PaySummary],
   template: `
     <app-offcanvas #oc [(open)]="open" [title]="doc()?.kind === 'Income' ? 'Collect income' : 'Pay expense bill'"
                [subtitle]="doc() ? doc()!.refNo + ' · ' + doc()!.party : ''" size="lg" [dirty]="form.dirty">
-      @if (doc(); as d) {
-        <div class="notice">
-          <span>Document {{ money(d.amount) }} · Settled {{ money(d.paid) }} · <strong>Open {{ money(d.due) }}</strong></span>
-        </div>
-      }
       @if (error()) {
         <div class="notice" data-tone="danger" role="alert">{{ error() }}</div>
       }
       <form [id]="formId" [formGroup]="form" (ngSubmit)="submit()" class="form-grid" novalidate>
+        @if (doc(); as d) {
+          <app-pay-summary [total]="d.amount" [paid]="d.paid" [amount]="amountNow()" [totalLabel]="d.kind === 'Income' ? 'Invoice total' : 'Bill total'"
+            (fill)="form.controls.amount.setValue($event); form.markAsDirty()" />
+        }
         <app-field [label]="doc()?.kind === 'Income' ? 'Receipt date' : 'Payment date'" [required]="true">
           <input type="date" formControlName="date" />
         </app-field>
@@ -40,6 +41,7 @@ const today = () => new Date().toISOString().slice(0, 10);
           </app-select>
         </app-field>
         <app-field label="Reference / notes" [wide]="true"><textarea formControlName="note" rows="2" maxlength="2000"></textarea></app-field>
+        <app-field label="Proof of payment" [wide]="true" hint="Bank slip, cheque or transfer screenshot: picture or PDF, 5 MB at most"><app-file-input formControlName="proof" /></app-field>
       </form>
       <ng-container offcanvasFooter>
         <button appBtn type="button" (click)="oc.requestClose()">Cancel</button>
@@ -62,14 +64,17 @@ export class SettleForm extends FormModal {
     amount: [0, [Validators.required, Validators.min(0.01)]],
     method: ['Bank Transfer'],
     note: [''],
+    proof: this.fb.control<AttachmentMeta | null>(null),
   });
+  protected amountNow = toSignal(this.form.controls.amount.valueChanges, { initialValue: 0 });
 
   protected reset() {
-    this.form.reset({ date: today(), amount: this.doc()?.due ?? 0, method: 'Bank Transfer', note: '' });
+    this.form.reset({ date: today(), amount: this.doc()?.due ?? 0, method: 'Bank Transfer', note: '', proof: null });
   }
 
   protected request() {
-    return this.fin.settleDoc(this.doc()!.id, this.form.getRawValue());
+    const { proof, ...v } = this.form.getRawValue();
+    return this.fin.settleDoc(this.doc()!.id, { ...v, ...(proof ? { proofId: proof.id } : {}) });
   }
 
   protected successMessage() {

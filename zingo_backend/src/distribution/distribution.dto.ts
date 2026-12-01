@@ -25,4 +25,6 @@ export class CreateCollectionDto {
   @IsOptional() @IsString() method?: string;
   @IsOptional() @IsString() note?: string;
   @IsOptional() @IsBoolean() isAdvance?: boolean;
+  /** an uploaded proof of the payment (bank slip, transfer screenshot) */
+  @IsOptional() @IsUUID() proofId?: string;
 }

@@ -15,6 +15,7 @@ import { LINK, NotificationsService, TEAM } from '../notifications/notifications
 import { flagsFor, shipmentMath } from './export-math';
 import { CreateExportDto, ExportCostPaymentDto, ExportReceiptDto, UpdateExportDto } from './exports.dto';
 import { ExportCostPayment, ExportReceipt, ExportShipment } from './exports.entities';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -350,7 +351,9 @@ export class ExportsService {
         throw new BadRequestException(`Enter an amount within the open balance of ${x.currency} ${x.due}.`);
       }
       const refNo = opts.refNo ?? (await nextRef(em, ExportReceipt, 'XRC', 3));
-      const r = await em.save(em.create(ExportReceipt, { ...dto, refNo, shipmentId: id, method: dto.method ?? 'Bank Transfer' }));
+      const proof = await proofOf(em, dto.proofId);
+      const r = await em.save(em.create(ExportReceipt, { ...dto, ...proof, refNo, shipmentId: id, method: dto.method ?? 'Bank Transfer' }));
+      await bindProof(em, proof, 'EXPORT_RECEIPT', r.id);
       await this.posting.syncExportReceipt(em, r.id);
       return this.findOne(id, em);
     });
@@ -366,7 +369,9 @@ export class ExportsService {
         throw new BadRequestException(`Enter an amount within the open export costs of PKR ${x.costDue}.`);
       }
       const refNo = opts.refNo ?? (await nextRef(em, ExportCostPayment, 'XCP', 3));
-      const p = await em.save(em.create(ExportCostPayment, { ...dto, refNo, shipmentId: id, method: dto.method ?? 'Bank Transfer' }));
+      const proof = await proofOf(em, dto.proofId);
+      const p = await em.save(em.create(ExportCostPayment, { ...dto, ...proof, refNo, shipmentId: id, method: dto.method ?? 'Bank Transfer' }));
+      await bindProof(em, proof, 'EXPORT_COST_PAYMENT', p.id);
       await this.posting.syncExportCostPayment(em, p.id);
       return this.findOne(id, em);
     });

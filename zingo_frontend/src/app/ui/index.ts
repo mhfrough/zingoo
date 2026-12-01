@@ -7,6 +7,8 @@ export type { ConfirmOptions } from './confirm';
 export { DataTable } from './data-table';
 export type { RowAction, RowActionEvent, TableColumn, TableFilter, TableFilterValue, TableQuery } from './data-table';
 export { Attention, EmptyState, Kpi, PageHeader } from './blocks';
+export { PaySummary } from './pay-summary';
+export type { PaidLine } from './pay-summary';
 export type { AttentionItem } from './blocks';
 export { Field, TEXT_LIMITS } from './field';
 export { Help } from './help';

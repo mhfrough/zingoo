@@ -14,6 +14,7 @@ import { CreatePaymentRequestDto, PayRequestDto } from './payment-requests.dto';
 import { MfrPaymentRequest, MfrRequestPayment } from './payment-requests.entities';
 import { ProductionOrder } from './production-orders.entities';
 import { OrderUser } from './production-orders.service';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -279,10 +280,12 @@ export class PaymentRequestsService {
       if (dto.fromAccount) await this.lookups.assertActive('BANK_ACCOUNT', dto.fromAccount, em);
       const s = await this.settings.get(em);
       const refNo = await nextRef(em, MfrRequestPayment, s.docPrefixes['mfrPayment'] ?? 'MPY', 3);
+      const proof = await proofOf(em, dto.proofId);
       const p = await em.save(em.create(MfrRequestPayment, {
         refNo, date: dto.date, requestId: id, amount: round2(dto.amount), method: dto.method,
-        fromAccount: dto.fromAccount ?? null, reference: dto.reference?.trim() || null, note: dto.note?.trim() || null,
+        fromAccount: dto.fromAccount ?? null, reference: dto.reference?.trim() || null, note: dto.note?.trim() || null, ...proof,
       }));
+      await bindProof(em, proof, 'MFR_PAYMENT', p.id);
       await this.posting.syncMfrRequestPayment(em, p.id);
       await this.posting.syncOrderAdvance(em, r.orderId);
       const left = round2(shaped.due - dto.amount);
@@ -295,6 +298,17 @@ export class PaymentRequestsService {
       );
       return this.one(em, id);
     });
+  }
+
+  /** the proof file of one payment; a manufacturer only for payments on its own invoices */
+  async proof(user: OrderUser, paymentId: string) {
+    const p = await this.db.getRepository(MfrRequestPayment).findOne({ where: { id: paymentId }, relations: ['request'] });
+    if (!p || !p.proofId) throw new NotFoundException('This payment has no proof attached.');
+    if (user.role === 'Manufacturer' && p.request.manufacturerId !== this.ownId(user)) throw new NotFoundException('This payment has no proof attached.');
+    const [a]: { name: string; mime: string; size: number; data: Buffer }[] = await this.db.query(
+      `SELECT name, mime, size, data FROM attachments WHERE id = $1`, [p.proofId]);
+    if (!a) throw new NotFoundException('The proof file is missing.');
+    return a;
   }
 
   // ───────────── helpers ─────────────

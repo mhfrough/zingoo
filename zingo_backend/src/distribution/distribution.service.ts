@@ -12,6 +12,7 @@ import { SettingsService } from '../setup/setup.service';
 import { LINK, NotificationsService, TEAM } from '../notifications/notifications.service';
 import { CreateCollectionDto, CreateOrderDto, UpdateOrderDto } from './distribution.dto';
 import { Collection, SalesOrder } from './distribution.entities';
+import { bindProof, proofOf } from '../attachments/payment-proof';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -225,7 +226,9 @@ export class CollectionsService {
       if (dto.amount > due + 0.001) throw new BadRequestException(`Payment cannot exceed the outstanding amount of PKR ${due}.`);
 
       const refNo = refNoGiven ?? (await nextRef(em, Collection, 'RC', 2));
-      const c = await em.save(em.create(Collection, { ...dto, refNo, method: dto.method ?? 'Bank Transfer', isAdvance }));
+      const proof = await proofOf(em, dto.proofId);
+      const c = await em.save(em.create(Collection, { ...dto, ...proof, refNo, method: dto.method ?? 'Bank Transfer', isAdvance }));
+      await bindProof(em, proof, 'COLLECTION', c.id);
       await this.posting.syncCollection(em, c.id);
       return c;
     }

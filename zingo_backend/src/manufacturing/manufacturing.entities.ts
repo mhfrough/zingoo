@@ -64,4 +64,11 @@ export class ManufacturerPayment extends DocEntity {
 
   @Column({ type: 'text', nullable: true })
   note: string | null;
+
+  /** the uploaded proof of the payment (bank slip, transfer screenshot) */
+  @Column({ type: 'uuid', nullable: true })
+  proofId: string | null;
+
+  @Column({ type: 'varchar', length: 250, default: '' })
+  proofName: string;
 }

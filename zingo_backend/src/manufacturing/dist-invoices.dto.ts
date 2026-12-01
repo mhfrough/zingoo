@@ -39,4 +39,6 @@ export class DistInvoicePayDto {
   @IsOptional() @IsString() @MaxLength(80) toAccount?: string;
   @IsOptional() @PlainRef() @IsString() @MaxLength(80) reference?: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** an uploaded proof of the payment (bank slip, transfer screenshot) */
+  @IsOptional() @IsUUID() proofId?: string;
 }

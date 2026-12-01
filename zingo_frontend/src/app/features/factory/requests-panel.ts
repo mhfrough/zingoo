@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 import { AuthService } from '../../core/auth.service';
 import { errorText } from '../../shared/errors';
 import { docDate, subLine, Tone, fmtAmount, fmtDate, fmtMoney, productLabel, dueCountdown, dueTone } from '../../shared/format';
-import { Btn, ConfirmService, DataTable, RowAction, RowActionEvent, TableColumn, ToastService } from '../../ui';
+import { Btn, ConfirmService, DataTable, Offcanvas, PaidLine, PaySummary, RowAction, RowActionEvent, TableColumn, ToastService } from '../../ui';
 import { Manufacturer } from '../ops/models';
 import { OrderReasonForm } from './answer-forms';
 import { FactoryApi, PaymentRequest, Position, PositionRow } from './factory.api';
@@ -23,7 +23,7 @@ const stateTone = (r: PaymentRequest): Tone =>
 @Component({
   selector: 'app-requests-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Btn, DataTable, PaymentRequestForm, PayRequestForm, OrderReasonForm],
+  imports: [Btn, DataTable, PaymentRequestForm, PayRequestForm, OrderReasonForm, Offcanvas, PaySummary],
   template: `
     <div class="card" data-flush>
       <div class="card__head">
@@ -58,6 +58,11 @@ const stateTone = (r: PaymentRequest): Tone =>
 
     <app-payment-request-form [(open)]="requestOpen" [rows]="position()?.rows ?? []" [manufacturer]="manufacturer()" (saved)="changed.emit()" />
     <app-pay-request-form [(open)]="payOpen" [req]="current()" (saved)="changed.emit()" />
+    <app-offcanvas [(open)]="paymentsOpen" [title]="'Payments on ' + (current()?.refNo ?? '')" [subtitle]="current() ? current()!.kind + ' · order ' + current()!.order.refNo : ''" size="md">
+      @if (current(); as r) {
+        <app-pay-summary [total]="r.amount" [paid]="r.paid" [paying]="false" [history]="historyOf(r)" (proof)="openProof($event)" />
+      }
+    </app-offcanvas>
     <app-order-reason-form [(open)]="rejectOpen" [order]="null" [heading]="'Reject ' + (current()?.refNo ?? '')" actionLabel="Reject request"
       hint="The manufacturer sees this" [run]="rejectRun" done="Request rejected." (saved)="changed.emit()" />
   `,
@@ -97,7 +102,12 @@ export class RequestsPanel {
       sub: (r) => (this.mode() === 'company' ? `${r.manufacturer.name} · order ${r.order.refNo}` : `Order ${r.order.refNo}`),
     },
     { id: 'ref', label: 'Request no.', kind: 'mono', value: (r) => r.refNo, sortValue: (r) => r.date, sub: (r) => subLine(docDate(r), r.invoiceNo ? `inv. ${r.invoiceNo}` : null) },
-    { id: 'amount', label: 'Amount', kind: 'money', value: (r) => r.amount, sub: (r) => (r.paid > 0 ? `Paid ${fmtAmount(r.paid)}` : null) },
+    {
+      id: 'amount', label: 'Amount / paid', kind: 'money', value: (r) => r.amount,
+      meter: (r) => (r.status === 'Submitted' && r.amount > 0 ? r.paid / r.amount : null),
+      valueTone: (r) => (r.status !== 'Submitted' ? null : r.paid >= r.amount - 0.01 ? 'success' : r.paid > 0 ? 'warning' : null),
+      sub: (r) => (r.status !== 'Submitted' ? null : r.paid >= r.amount - 0.01 ? `Paid in full` : r.paid > 0 ? `Paid ${fmtAmount(r.paid)} · left ${fmtAmount(r.amount - r.paid)}` : 'Nothing paid yet'),
+    },
     {
       id: 'due', label: 'Due', kind: 'date', priority: 2, value: (r) => r.dueDate ?? null, sortValue: (r) => r.dueDate ?? '',
       valueTone: (r) => (r.status === 'Submitted' && r.paid < r.amount - 0.01 ? dueTone(r.dueDate) : null),
@@ -120,7 +130,8 @@ export class RequestsPanel {
     }
     if (this.canDecide() && r.approved && r.due > 0) list.push({ id: 'pay', label: 'Pay', tone: 'success' });
     if (this.mode() === 'factory' && this.canRequest() && r.status === 'Submitted' && !r.signatures.length) list.push({ id: 'withdraw', label: 'Withdraw request', tone: 'danger' });
-    list.push({ id: 'print', label: 'Print request' });
+    if (r.payments.length) list.push({ id: 'payments', label: `Payments (${r.payments.length})` });
+    list.push({ id: 'print', label: 'Invoice / PDF' });
     return list;
   };
 
@@ -139,6 +150,14 @@ export class RequestsPanel {
     return t ? { order: 'Total', value: fmtAmount(t.value), requested: fmtAmount(t.requested), paid: fmtAmount(t.paid), toPay: fmtAmount(t.toPay) } : undefined;
   });
 
+  protected paymentsOpen = signal(false);
+  protected historyOf = (r: PaymentRequest): PaidLine[] => r.payments.map((p) => ({
+    ref: p.refNo, date: p.date, amount: p.amount, method: p.method, proofId: p.proofId ? p.id : null, proofName: p.proofName,
+  }));
+  protected openProof(h: PaidLine) {
+    if (h.proofId) this.api.requestProof(h.proofId, h.proofName || 'proof').subscribe({ error: (err) => this.toast.error(errorText(err)) });
+  }
+
   /** open the request form (factory side) */
   openRequest() {
     this.requestOpen.set(true);
@@ -148,6 +167,7 @@ export class RequestsPanel {
     const r = e.row;
     this.current.set(r);
     if (e.id === 'pay') return this.payOpen.set(true);
+    if (e.id === 'payments') return this.paymentsOpen.set(true);
     if (e.id === 'reject') return this.rejectOpen.set(true);
     if (e.id === 'print') return printVoucher(requestVoucher(r));
     if (e.id === 'sign-A' || e.id === 'sign-B') {

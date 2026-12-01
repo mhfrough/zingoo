@@ -13,6 +13,7 @@ import { DispatchesPanel } from '../factory/dispatches-panel';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { SettingsStore } from '../../core/settings.store';
 import { downloadCsv } from '../../shared/csv';
 import { errorText } from '../../shared/errors';
 import { downloadBase64, downloadText } from '../../shared/files';
@@ -32,6 +33,8 @@ import { ReceiptForm } from './receipt-form';
 import { RequestForm } from './request-form';
 import { IntlPortal } from './intl-portal';
 import { OrderLedger, OrderPay, daysTone } from './order-money';
+import { printVoucher } from '../../shared/print';
+import { invoiceStamp } from '../factory/vouchers';
 
 const STATUS_TONE: Record<string, Tone> = {
   Paid: 'success', Confirmed: 'success', Accepted: 'success', Approved: 'success', Open: 'info', 'Part paid': 'info',
@@ -144,6 +147,7 @@ export class Portal {
   private ops = inject(OpsApi);
   private confirm = inject(ConfirmService);
   private toast = inject(ToastService);
+  private store = inject(SettingsStore);
   protected auth = inject(AuthService);
 
   protected isDistributor = computed(() => this.auth.user()?.role === 'Distributor');
@@ -245,12 +249,14 @@ export class Portal {
   protected moneyActions = (o: OrderMoney): RowAction[] => [
     ...(o.balance > 0.01 ? [{ id: 'pay', label: 'Pay', tone: 'success' as const }] : []),
     { id: 'details', label: 'Details' },
+    ...(o.receivedContainers > 0 ? [{ id: 'invoice', label: 'Invoice / PDF' }] : []),
   ];
   protected payingMoney = signal<OrderMoney | null>(null);
   protected payMoneyOpen = signal(false);
   protected ledgerRef = signal<string | null>(null);
   protected ledgerOpen = signal(false);
   protected onMoneyAction(e: RowActionEvent<OrderMoney>) {
+    if (e.id === 'invoice') return this.printOrderInvoice(e.row);
     if (e.id === 'pay') {
       this.payingMoney.set(e.row);
       this.payMoneyOpen.set(true);
@@ -259,6 +265,44 @@ export class Portal {
       this.ledgerOpen.set(true);
     }
   }
+  /**
+   * Zen Foods' invoice to the distributor for an order it received: the goods received at the distributor's price,
+   * less accepted damage credits, what was paid (advance and later payments) and the balance due.
+   */
+  private printOrderInvoice(o: OrderMoney) {
+    this.api.orderLedger(o.orderRef, this.dist() ?? undefined).subscribe({
+      next: ({ entries }) => {
+        const pays = entries.filter((x) => x.status === 'Active' && x.amount > 0);
+        const credit = Math.max(0, Math.round((o.receivedValue - o.amount) * 100) / 100);
+        const d = this.profile.value()?.distributor;
+        printVoucher({
+          title: 'Invoice', ref: o.orderRef, facts: [],
+          table: {
+            head: ['Products', 'Ordered', 'Received', 'Amount (PKR)'],
+            rows: [[o.products.join(', '), `${fmtNumber(o.containers)} containers`, `${fmtNumber(o.receivedContainers)} containers`, fmtAmount2(o.receivedValue)]],
+          },
+          note: `Goods received${o.receivedDate ? ` on ${fmtDate(o.receivedDate)}` : ''}, at the agreed distributor price. Payment is due ${o.creditDays ? `${o.creditDays} days after receipt` : 'on receipt'}.`,
+          signatures: ['Issued by (Zen Foods)', 'Received by (distributor)'],
+          invoice: {
+            from: { name: this.store.settings()?.companyName ?? 'Zen Foods' },
+            to: { name: d?.name ?? 'Distributor', lines: [d?.region ?? ''] },
+            meta: [['Order date', fmtDate(o.date)], ['Received', o.receivedDate ? fmtDate(o.receivedDate) : '-'], ['Due date', o.dueDate ? fmtDate(o.dueDate) : 'On receipt'], ['Order', o.orderRef]],
+            totals: [
+              { label: 'Goods received', value: fmtMoney(o.receivedValue) },
+              ...(credit > 0.009 ? [{ label: 'Less damage credit', value: '− ' + fmtMoney(credit) }] : []),
+              { label: 'Invoice total', value: fmtMoney(o.amount), strong: true },
+            ],
+            paid: fmtMoney(o.paid),
+            balance: fmtMoney(Math.max(0, o.balance)),
+            status: invoiceStamp(o.amount, o.paid, o.dueDate, true),
+            payments: { head: ['Payment', 'Date', 'Kind', 'Method', 'Amount (PKR)'], rows: pays.map((x) => [x.refNo, fmtDate(x.date), x.kind, x.method, fmtAmount2(x.amount)]) },
+          },
+        });
+      },
+      error: (err) => this.toast.error(errorText(err)),
+    });
+  }
+
   /** Finance / Admin take back a payment that did not arrive */
   protected reverseOrderPayment(id: string) {
     this.askReason('Reverse payment', `${this.ledgerRef() ?? ''}: the money did not arrive`, 'Reverse payment', (note) => this.api.reverseOrderPayment(id, note));

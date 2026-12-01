@@ -109,7 +109,11 @@ const d203 = await call(T.sales, 'POST', `/orders/${so203.id}/dispatch`);
 ok('dispatch SO-203 -> Dispatched with a unit-cost snapshot', d203.status === 201 && d203.json.status === 'Dispatched' && d203.json.unitCost > 0, JSON.stringify(d203.json).slice(0, 120));
 const rec1 = (await call(T.owner, 'GET', '/reports/receivables')).json;
 // 55,600 (prototype) + 34,000 still owed on the sample chain invoice + 21,600 dispatched above
-ok('receivables are now 55,600 + 34,000 + 21,600 = 111,200', rec1.total === 111200, rec1.total);
+// + 54,000 of goods the distributor received on MO-003 and has not paid, beyond what DI-001 asks for
+ok('receivables are now 55,600 + 34,000 + 21,600 + 54,000 = 165,200', rec1.total === 165200, rec1.total);
+ok('the received, not-yet-invoiced goods are one row of the order, not counted twice',
+  (rec1.rows ?? []).filter((r) => r.reference === 'MO-003' && r.type === 'Distributor order').length === 1
+  && (rec1.rows ?? []).find((r) => r.reference === 'MO-003')?.outstanding === 54000);
 ok('a dispatched order is locked -> 400', (await call(T.sales, 'PATCH', `/orders/${so203.id}`, { cartons: 1 })).status === 400);
 const so201 = byRef(orders, 'SO-201');
 ok('collecting more than is outstanding -> 400', (await call(T.sales, 'POST', '/collections', { orderId: so201.id, date: '2026-11-10', amount: 99999 })).status === 400);

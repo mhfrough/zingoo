@@ -11,6 +11,7 @@ import { ProductionOrdersService } from '../manufacturing/production-orders.serv
 import { PaymentRequestsService } from '../manufacturing/payment-requests.service';
 import { ShipmentsService } from '../manufacturing/shipments.service';
 import { DistInvoicesService } from '../manufacturing/dist-invoices.service';
+import { DistOrderMoneyService } from '../manufacturing/dist-order-money.service';
 import { SettingsService } from '../setup/setup.service';
 import { PortalRequest } from '../portal/portal.entities';
 import { movementOf } from '../manufacturing/order-movement';
@@ -49,6 +50,7 @@ export class ReportsService {
     private readonly paymentRequests: PaymentRequestsService,
     private readonly shipments: ShipmentsService,
     private readonly distInvoices: DistInvoicesService,
+    private readonly orderMoney: DistOrderMoneyService,
   ) {}
 
   /** net balance (debit - credit) of one ledger account */
@@ -293,8 +295,38 @@ export class ReportsService {
       ...docs.filter((d) => d.kind === 'Income' && d.approved && d.due > 0.01).map((d) => ({
         reference: d.refNo, type: 'Other income', party: d.party, date: d.date, dueDate: d.dueDate ?? d.date, outstanding: d.due,
       })),
+      ...(await this.receivedNotInvoiced(dis)),
     ].sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
     return { total: round2(rows.reduce((s, r) => s + r.outstanding, 0)), rows };
+  }
+
+  /**
+   * Distributor orders: goods the distributor received and has not paid for, beyond what its verified sales
+   * invoices already ask for (those are listed on their own), one row per order, oldest first.
+   */
+  private async receivedNotInvoiced(dis: { status: string; due: number; distributorId: string }[]) {
+    const ids: { id: string; name: string }[] = await this.db.query(
+      `SELECT DISTINCT d.id, d.name FROM distributors d JOIN production_orders o ON o."distributorId" = d.id`);
+    const out: { reference: string; type: string; party: string; date: string; dueDate: string; outstanding: number }[] = [];
+    for (const d of ids) {
+      const open = (await this.orderMoney.ordersOf(this.db.manager, d.id))
+        .filter((o) => o.receivedContainers > 0 && o.balance > 0.01)
+        .sort((a, b) => String(a.receivedDate ?? a.date).localeCompare(String(b.receivedDate ?? b.date)));
+      // what the verified sales invoices of this distributor still ask for is already a receivable row
+      let covered = round2(dis.filter((i) => i.distributorId === d.id && i.status === 'Verified').reduce((n, i) => n + Math.max(0, i.due), 0));
+      for (const o of open) {
+        const take = Math.min(covered, o.balance);
+        covered = round2(covered - take);
+        const left = round2(o.balance - take);
+        if (left > 0.01) {
+          out.push({
+            reference: o.orderRef, type: 'Distributor order', party: d.name, date: o.receivedDate ?? o.date,
+            dueDate: o.dueDate ?? o.receivedDate ?? o.date, outstanding: left,
+          });
+        }
+      }
+    }
+    return out;
   }
 
   async payables() {
@@ -322,7 +354,22 @@ export class ReportsService {
          WHERE s.status = 'Received' GROUP BY o.id, o."refNo", m.name`) as { reference: string; party: string; dueDate: string; outstanding: number }[])
         .filter((r) => Number(r.outstanding) > 0.01)
         .map((r) => ({ ...r, type: 'Manufacturer', outstanding: round2(Number(r.outstanding)) })),
-    ].sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+    ];
+    // manufacturer invoices (advance, or balance raised before the goods arrive) that ask for more than the goods
+    // received on the order: the difference is owed too, due on the invoice's due date
+    const reqs: { reference: string; party: string; dueDate: string; due: number }[] = await this.db.query(`
+      SELECT o."refNo" AS reference, m.name AS party, MIN(COALESCE(r."dueDate", r.date))::text AS "dueDate",
+             SUM(r.amount - COALESCE((SELECT SUM(p.amount) FROM mfr_request_payments p WHERE p."requestId" = r.id), 0))::float8 AS due
+        FROM mfr_payment_requests r JOIN production_orders o ON o.id = r."orderId" JOIN manufacturers m ON m.id = r."manufacturerId"
+       WHERE r.status = 'Submitted' GROUP BY o."refNo", m.name`);
+    for (const q of reqs) {
+      const due = round2(Number(q.due));
+      if (due <= 0.01) continue;
+      const goods = rows.find((r) => r.reference === q.reference && r.type === 'Manufacturer');
+      if (!goods) rows.push({ reference: q.reference, type: 'Manufacturer invoice', party: q.party, dueDate: q.dueDate, outstanding: due });
+      else if (due > goods.outstanding + 0.01) goods.outstanding = due;
+    }
+    rows.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
     return { total: round2(rows.reduce((s, r) => s + r.outstanding, 0)), rows };
   }
 

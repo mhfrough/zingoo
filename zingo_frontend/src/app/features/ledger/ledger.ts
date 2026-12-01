@@ -1,3 +1,4 @@
+import { ACCOUNT_SERIES, accountHint, accountLabel, accountMeaning, seriesOf } from '../../shared/accounts';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/auth.service';
@@ -83,7 +84,7 @@ export class Ledger {
   /** accounts that carry a balance, shown on the debit or the credit side */
   protected trialRows = computed(() => (this.trial.value()?.accounts ?? []).filter((a) => Math.abs(a.net) > 0.004));
   protected trialColumns: TableColumn<TrialRow>[] = [
-    { id: 'account', label: 'Account', value: (a) => a.name, sub: (a) => `${a.code} · ${a.type}` },
+    { id: 'account', label: 'Account', value: (a) => accountLabel(a.code, a.name), sub: (a) => accountHint(a.code, a.name), tip: (a) => accountHint(a.code, a.name) },
     { id: 'debit', label: 'Debit', kind: 'money', value: (a) => (a.net > 0 ? a.net : '') , sortValue: (a) => Math.max(0, a.net) },
     { id: 'credit', label: 'Credit', kind: 'money', value: (a) => (a.net < 0 ? -a.net : ''), sortValue: (a) => Math.max(0, -a.net) },
   ];
@@ -105,7 +106,7 @@ export class Ledger {
   protected ledgerRows = computed(() => [...(this.lines.value() ?? [])].reverse());
   protected ledgerColumns: TableColumn<LedgerLine>[] = [
     { id: 'date', label: 'Date / reference', value: (l) => fmtDate(l.date), sortValue: (l) => l.date, sub: (l) => l.reference },
-    { id: 'account', label: 'Account', value: (l) => l.account, sub: (l) => l.accountCode, priority: 2 },
+    { id: 'account', label: 'Account', value: (l) => accountLabel(l.accountCode, l.account), sub: (l) => seriesOf(l.accountCode)?.group ?? null, tip: (l) => accountHint(l.accountCode, l.account), priority: 2 },
     { id: 'desc', label: 'Description', value: (l) => l.description, sub: (l) => l.source, priority: 3 },
     { id: 'debit', label: 'Debit', kind: 'money', value: (l) => (l.debit ? l.debit : '') },
     { id: 'credit', label: 'Credit', kind: 'money', value: (l) => (l.credit ? l.credit : '') },
@@ -119,7 +120,7 @@ export class Ledger {
 
   // ───────────── balance sheet ─────────────
   protected balanceColumns: TableColumn<BalanceLine>[] = [
-    { id: 'name', label: 'Account', value: (b) => b.name, sub: (b) => b.code },
+    { id: 'name', label: 'Account', value: (b) => accountLabel(b.code, b.name), sub: (b) => accountMeaning(b.code, b.name), tip: (b) => accountHint(b.code, b.name) },
     { id: 'balance', label: 'Balance (PKR)', kind: 'money', value: (b) => b.balance },
   ];
 
@@ -158,8 +159,10 @@ export class Ledger {
 
   // ───────────── chart of accounts ─────────────
   private net = computed(() => new Map((this.trial.value()?.accounts ?? []).map((a) => [a.code, a.net])));
+  /** the code series, explained above the chart */
+  protected series = ACCOUNT_SERIES;
   protected accountColumns: TableColumn<Account>[] = [
-    { id: 'name', label: 'Account', value: (a) => a.name, sub: (a) => a.code },
+    { id: 'name', label: 'Account', value: (a) => accountLabel(a.code, a.name), sub: (a) => accountMeaning(a.code, a.name), tip: (a) => accountHint(a.code, a.name), sortValue: (a) => a.code },
     { id: 'type', label: 'Type', kind: 'tag', value: (a) => a.type, tone: (a): Tone => TYPE_TONE[a.type] ?? 'neutral', priority: 2 },
     { id: 'balance', label: 'Balance (PKR)', kind: 'money', value: (a) => this.net().get(a.code) ?? 0 },
     {

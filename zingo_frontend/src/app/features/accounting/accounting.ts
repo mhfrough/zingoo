@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
+import { RouterLink } from '@angular/router';
+import { FactoryApi } from '../factory/factory.api';
 import { AuthService } from '../../core/auth.service';
 import { downloadCsv } from '../../shared/csv';
 import { errorText } from '../../shared/errors';
@@ -41,12 +43,13 @@ interface OpenRow extends OpenItem {
   selector: 'app-accounting',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    Btn, DataTable, Kpi, PageHeader, Tag, Tabs, TabPanel, IncomeInvoiceForm, ExpenseBillForm, SettleForm, OrderReasonForm, Select],
+    Btn, DataTable, Kpi, PageHeader, Tag, Tabs, TabPanel, IncomeInvoiceForm, ExpenseBillForm, SettleForm, OrderReasonForm, Select, RouterLink],
   templateUrl: './accounting.html',
   styleUrl: './accounting.css',
 })
 export class Accounting {
   private fin = inject(FinanceApi);
+  private factory = inject(FactoryApi);
   private store = inject(SettingsStore);
   private confirm = inject(ConfirmService);
   private toast = inject(ToastService);
@@ -97,6 +100,9 @@ export class Accounting {
       .sort((a, b) => b.date.localeCompare(a.date));
   });
   protected waiting = computed(() => (this.docs.value() ?? []).filter((d) => d.needsApproval && !d.approved));
+  /** manufacturer invoices waiting for a signature (signed on Manufacturing > Manufacturer payments) */
+  private mfrRequests = rxResource({ params: () => this.tick(), stream: () => this.factory.requests() });
+  protected mfrToSign = computed(() => (this.mfrRequests.hasValue() ? this.mfrRequests.value() : []).filter((r) => r.status === 'Submitted' && !r.approved).length);
 
   protected tabs = computed<TabItem[]>(() => [
     { id: 'overview', label: 'Overview & P&L', icon: 'trending-up' },

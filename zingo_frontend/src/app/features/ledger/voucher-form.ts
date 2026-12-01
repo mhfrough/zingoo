@@ -103,7 +103,7 @@ function balanced(group: AbstractControl): ValidationErrors | null {
                 <app-select formControlName="account" [ariaLabel]="'Account, line ' + (i + 1)">
                   <option value="">Choose an account</option>
                   @for (a of accounts(); track a.id) {
-                    <option [value]="a.name">{{ a.code }} · {{ a.name }}</option>
+                    <option [value]="a.name">{{ a.code }} · {{ a.name }} ({{ a.type }})</option>
                   }
                 </app-select>
               </div></div>

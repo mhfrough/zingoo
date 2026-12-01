@@ -178,12 +178,17 @@
     <ng-template appTabPanel="accounts">
       <div class="card" data-flush>
         <div class="card__head">
-          <div><h2>Chart of accounts</h2><p>An account that has postings can be renamed or switched off, not deleted</p></div>
+          <div><h2>Chart of accounts</h2><p>An account that has postings can be renamed or switched off, not deleted. Hover an account for what it is for.</p></div>
           @if (canWrite()) {
             <button appBtn size="sm" icon="plus" (click)="openAccount()">Add account</button>
           }
         </div>
         <div class="card__body">
+          <ul class="series" aria-label="What the account codes mean">
+            @for (s of series; track s.from) {
+              <li><b>{{ s.from }}000s</b><span><strong>{{ s.group }}</strong>{{ s.meaning }}</span></li>
+            }
+          </ul>
           <app-data-table [columns]="accountColumns" [rows]="accounts.value() ?? []" [actions]="accountActions" [loading]="accounts.isLoading()"
             [error]="accounts.error() ? 'The server did not answer.' : null" searchPlaceholder="Search accounts"
             emptyTitle="No accounts" emptyText="Add the first account." (retry)="reload()" (action)="onAccountAction($event)" />

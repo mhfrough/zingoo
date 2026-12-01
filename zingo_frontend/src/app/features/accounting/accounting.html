@@ -46,7 +46,7 @@
             <div class="card__head">
               <div>
                 <h2>Income statement · {{ period() === 'all' ? 'all dates' : period() }}</h2>
-                <p>Capital investments and asset purchases are not profit or loss</p>
+                <p>Capital investments and asset purchases are not profit or loss. Sales count once a distributor's sales invoice is verified.</p>
               </div>
             </div>
             <div class="card__body stack">
@@ -113,7 +113,7 @@
             <div class="card__body">
               <app-data-table [columns]="receivableColumns" [rows]="openReceivables()" [actions]="openActions"
                 [loading]="receivables.isLoading()" [searchable]="false" emptyTitle="Nothing to collect"
-                emptyText="Dispatched orders and income invoices appear here until they are paid."
+                emptyText="Orders a distributor has received, verified sales invoices and income invoices appear here until they are paid. No distributor owes anything right now."
                 [totals]="{ out: money(receivables.value()?.total ?? 0) }" (action)="onOpenAction($event)" />
             </div>
           </div>
@@ -124,7 +124,7 @@
             <div class="card__body">
               <app-data-table [columns]="payableColumns" [rows]="openPayables()" [actions]="openActions"
                 [loading]="payables.isLoading()" [searchable]="false" emptyTitle="Nothing to pay"
-                emptyText="Approved bills and manufacturer balances appear here until they are paid."
+                emptyText="Manufacturer invoices, goods received from manufacturers and approved bills appear here until they are paid."
                 [totals]="{ out: money(payables.value()?.total ?? 0) }" (action)="onOpenAction($event)" />
             </div>
           </div>
@@ -138,9 +138,15 @@
             </div>
           </div>
           <div class="card__body">
+            @if (mfrToSign()) {
+              <div class="notice" data-tone="warning" role="status">
+                <span>{{ mfrToSign() }} manufacturer invoice{{ mfrToSign() === 1 ? '' : 's' }} also wait{{ mfrToSign() === 1 ? 's' : '' }} for a signature.</span>
+                <a appBtn size="sm" routerLink="/admin/manufacturing" [queryParams]="{ tab: 'payments' }">Open manufacturer payments</a>
+              </div>
+            }
             <app-data-table [columns]="docColumns" [rows]="waiting()" [actions]="docActions" [loading]="docs.isLoading()"
               [searchable]="false" emptyTitle="No bills waiting for a signature"
-              emptyText="Expense bills appear here until they have enough signatures." (action)="onDocAction($event)" />
+              emptyText="Expense bills appear here until they have enough signatures. Manufacturer invoices are signed on Manufacturing > Manufacturer payments." (action)="onDocAction($event)" />
           </div>
         </div>
       </div>

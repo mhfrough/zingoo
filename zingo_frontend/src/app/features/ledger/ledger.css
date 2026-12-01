@@ -110,3 +110,38 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* what each code series means, above the chart of accounts */
+.series {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--card-pad);
+  border-block-end: 1px solid var(--border);
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: start;
+    font-size: var(--text-sm);
+    color: var(--text-2);
+  }
+
+  & b {
+    padding: 2px 6px;
+    border-radius: var(--radius);
+    background: var(--tone-info-bg);
+    color: var(--tone-info-fg);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  & strong {
+    display: block;
+    color: var(--text);
+  }
+}

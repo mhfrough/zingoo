@@ -1,5 +1,9 @@
 /*
   tabs.css - the tab strip (app-tabs). Owned by the design-system session.
+
+  Underline tabs on a card-coloured strip: each tab is a clear button (hover tint, pressed state, focus ring), the active
+  tab has accent text, a bold weight, a tinted background and a 3px accent underline that slides between tabs.
+  A count is a small pill (accent when its tab is active).
 */
 @layer components {
   /* the strip: scrolls sideways on phones, the scrollbar is hidden (swipe or arrow keys move through the tabs) */
@@ -7,21 +11,22 @@
     position: relative;
     isolation: isolate;
     display: flex;
-    gap: 2px;
-    padding: 3px;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2) 0;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: var(--surface-sunken);
+    background: var(--surface-card);
+    box-shadow: var(--elev-1), inset 0 -1px 0 var(--border);
 
     &::-webkit-scrollbar {
       display: none;
     }
   }
 
-  /* one tab: text button on the strip; the selected one sits on the sliding card (.tabs__bar) */
+  /* one tab */
   .tabs__tab {
     position: relative;
     z-index: 1;
@@ -29,44 +34,64 @@
     flex: none;
     align-items: center;
     gap: var(--space-2);
-    min-block-size: calc(var(--control-h) - 6px);
-    padding: 0 var(--space-3);
+    min-block-size: 2.625rem;
+    padding: 0 var(--space-5);
     border: 0;
-    border-radius: calc(var(--radius-md) - 2px);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
     background: transparent;
     color: var(--text-2);
+    font-size: var(--text-md);
     font-weight: var(--weight-medium);
     white-space: nowrap;
+    cursor: pointer;
     transition:
       color var(--dur-fast) var(--ease-out),
       background-color var(--dur-fast) var(--ease-out);
 
+    & > .icon {
+      color: var(--text-3);
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+
     &:hover {
+      background: var(--surface-sunken);
       color: var(--text);
+
+      & > .icon {
+        color: var(--text-2);
+      }
+    }
+
+    &:active {
+      background: var(--slate-100);
     }
 
     &[aria-selected='true'] {
+      background: var(--accent-soft);
       color: var(--accent-text);
       font-weight: var(--weight-semibold);
+
+      & > .icon {
+        color: var(--accent);
+      }
     }
 
     &:focus-visible {
       box-shadow: inset var(--focus-ring);
-      border-radius: var(--radius-md);
     }
   }
 
   /* record count next to the label */
   .tabs__count {
-    min-inline-size: 1.25rem;
-    padding: 0 6px;
-    border-radius: var(--radius);
-    background: var(--surface-sunken);
+    min-inline-size: 1.375rem;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    background: var(--slate-100);
     color: var(--text-2);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
     font-weight: var(--weight-semibold);
-    line-height: 1.25rem;
+    line-height: 1.375rem;
     text-align: center;
     transition:
       background-color var(--dur-base) var(--ease-out),
@@ -74,22 +99,21 @@
   }
 
   .tabs__tab[aria-selected='true'] .tabs__count {
-    background: var(--accent-soft);
-    color: var(--accent-text);
+    background: var(--accent);
+    color: var(--on-accent);
   }
 
-  /* a raised card slides behind the active tab (position and width come from the component) */
+  /* the 3px accent underline slides under the active tab (position and width come from the component) */
   .tabs__bar {
     position: absolute;
-    z-index: 0;
-    inset-block: 3px;
+    z-index: 2;
+    inset-block-end: 0;
     inset-inline-start: 0;
     inline-size: var(--w, 0px);
+    block-size: 3px;
     translate: var(--x, 0px) 0;
-    border: 1px solid var(--border);
-    border-radius: calc(var(--radius-md) - 2px);
-    background: var(--surface-card);
-    box-shadow: 0 1px 2px rgb(12 23 39 / 0.08);
+    border-radius: 3px 3px 0 0;
+    background: var(--accent);
     transition:
       translate var(--dur-base) var(--ease-out),
       inline-size var(--dur-base) var(--ease-out);

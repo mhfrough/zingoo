@@ -24,12 +24,13 @@
     & th {
       padding: var(--space-1) var(--table-cell-pad-x);
       border-block-end: 1px solid var(--border);
+      padding-block: var(--space-2);
       background: var(--table-head-bg);
-      color: var(--text-3);
+      color: var(--text-2);
       font-size: var(--text-xs);
       line-height: 1.25;
-      font-weight: var(--weight-semibold);
-      letter-spacing: 0.04em;
+      font-weight: var(--weight-bold);
+      letter-spacing: 0.05em;
       text-align: start;
       text-transform: uppercase;
       position: sticky;
@@ -64,8 +65,13 @@
         animation: none;
       }
 
+      /* zebra stripes keep the eye on one row across a wide table; the hovered row is tinted */
+      &:nth-child(even):not(.is-skeleton) {
+        background: var(--table-stripe);
+      }
+
       &:hover:not(.is-skeleton) {
-        background: var(--surface-page);
+        background: var(--table-hover);
       }
 
       &:last-child > td {
@@ -82,8 +88,9 @@
     }
 
     & td[data-end] .cell__main {
-      font-family: var(--font-mono);
+      font-family: var(--font-num);
       font-variant-numeric: tabular-nums;
+      font-weight: var(--weight-medium);
       white-space: nowrap;
     }
 
@@ -99,6 +106,8 @@
 
     /* codes and references (SKU, MO-001 ...) stay on one line */
     & td .cell__main.mono {
+      font-family: var(--font-mono);
+      font-size: 0.95em;
       white-space: nowrap;
     }
 
@@ -130,11 +139,14 @@
       z-index: var(--z-popover);
     }
 
+    /* row buttons: side by side when there is room, stacked (right-aligned) when the table is tight */
     & .cell-actions {
       display: flex;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       justify-content: flex-end;
+      align-items: center;
       gap: var(--space-1);
+      min-inline-size: 7rem;
     }
 
     & tfoot td {
@@ -316,6 +328,12 @@
     gap: var(--space-2);
     color: var(--text-3);
     font-size: var(--text-sm);
+  }
+
+  /* a status dropdown in the toolbar (automatic filter of a tag column) */
+  .dt__quick {
+    flex: 0 1 12rem;
+    min-inline-size: 9rem;
   }
 
   /* count badge on the Filters button */

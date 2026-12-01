@@ -28,7 +28,7 @@
     font-size: var(--text-md);
     font-weight: var(--weight-semibold);
     line-height: 1.1;
-    /* the label is centred on its capital letters, not on the font's line box (Geist sits a pixel high otherwise) */
+    /* the label is centred on its capital letters, not on the font's line box (the font would sit a pixel high otherwise) */
     text-box: trim-both cap alphabetic;
     text-decoration: none;
     white-space: nowrap;

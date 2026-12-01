@@ -165,10 +165,10 @@
     }
 
     & .kpi__value {
-      font-family: var(--font-mono);
+      font-family: var(--font-num);
       font-size: var(--text-kpi);
-      font-weight: var(--weight-semibold);
-      letter-spacing: -0.03em;
+      font-weight: var(--weight-bold);
+      letter-spacing: -0.02em;
       line-height: 1.1;
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;

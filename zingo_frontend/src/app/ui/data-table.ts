@@ -144,7 +144,17 @@ export function pageList(current: number, total: number): (number | '…')[] {
             <app-search class="toolbar__grow" [(value)]="q" [placeholder]="searchPlaceholder()"
                         ariaLabel="Search this table" />
           }
-          @if (filterDefs().length) {
+          @if (quickFilters()) {
+            @for (f of filterDefs(); track f.id) {
+              <app-select class="dt__quick" [ariaLabel]="'Filter by ' + f.label" [value]="fv(f.id).value || ''"
+                          (valueChange)="setFilter(f.id, { value: $any($event) })">
+                <option value="">{{ f.label }}: all</option>
+                @for (o of f.options; track o.value) {
+                  <option [value]="o.value">{{ o.label }}</option>
+                }
+              </app-select>
+            }
+          } @else if (filterDefs().length) {
             <button appBtn size="sm" icon="filter" [attr.aria-expanded]="filtersOpen()" aria-controls="dt-filters"
                     (click)="filtersOpen.set(!filtersOpen())">
               Filters
@@ -157,7 +167,7 @@ export function pageList(current: number, total: number): (number | '…')[] {
         </div>
       }
 
-      @if (filtersOpen() && filterDefs().length) {
+      @if (filtersOpen() && filterDefs().length && !quickFilters()) {
         <div class="dt__filters" id="dt-filters" role="group" aria-label="Column filters">
           @for (f of filterDefs(); track f.id) {
             <div class="dt__filter">
@@ -449,6 +459,8 @@ export class DataTable<T> {
   readonly defaultSort = input<{ column: string; dir: 'asc' | 'desc' } | null>(null);
   /** keep the rows in the order given (a statement with a running balance, a list in its set order) */
   readonly keepOrder = input(false, { transform: booleanAttribute });
+  /** without `filters`, offer a filter for every status (tag) column of a searchable table (default true) */
+  readonly autoFilters = input(true, { transform: booleanAttribute });
   /** add the "Last update" column when the rows are records with created/updated times (default true) */
   readonly stamp = input(true, { transform: booleanAttribute });
 
@@ -488,7 +500,7 @@ export class DataTable<T> {
 
   /** filter definitions with labels and select options filled in */
   protected filterDefs = computed(() =>
-    this.filters().map((f) => {
+    (this.filters().length ? this.filters() : this.autoFilterList()).map((f) => {
       const col = this.cols().find((c) => c.id === f.id);
       const options =
         f.type === 'select'
@@ -497,6 +509,18 @@ export class DataTable<T> {
       return { ...f, label: f.label ?? col?.label ?? f.id, options };
     }),
   );
+
+  /** automatic status filters sit in the toolbar as dropdowns (no Filters panel) */
+  protected quickFilters = computed(() => !this.filters().length && this.filterDefs().length > 0);
+
+  /** a status filter per tag column, once the table has rows in two or more states (client-side tables only) */
+  private autoFilterList = computed<TableFilter[]>(() => {
+    if (!this.autoFilters() || !this.searchable() || this.serverMode()) return [];
+    const rows = this.rows();
+    return this.cols()
+      .filter((c) => c.kind === 'tag' && new Set(rows.map((r) => String(c.value(r) ?? ''))).size > 1)
+      .map((c) => ({ id: c.id, type: 'select' as const }));
+  });
 
   /** rows that pass search and filters, sorted (not yet cut to a page); in serverMode the rows as given */
   protected filtered = computed(() => {

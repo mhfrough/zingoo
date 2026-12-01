@@ -52,6 +52,11 @@ export class Shell {
   private toast = inject(ToastService);
   /** an Admin can switch to another account; while switched, the top bar offers the way back */
   protected viewing = computed(() => !!this.auth.user()?.viewAs);
+  /** the line under the brand when the platform has no tagline: what this login is using */
+  protected portalLabel = computed(() => {
+    const role = this.auth.user()?.role;
+    return role === 'Manufacturer' ? 'Manufacturer portal' : role === 'Distributor' ? 'Distributor portal' : 'Operations';
+  });
   private viewAsOptions = signal<{ users: ViewAsOption[]; roles: string[] }>({ users: [], roles: [] });
   /** every role with its logins; a role without one offers to make it */
   protected viewAsGroups = computed(() => {

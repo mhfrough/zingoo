@@ -7,9 +7,11 @@
     letter-spacing: -0.01em;
   }
 
+  /* figures (amounts, counts): the text face with tabular numerals, so columns line up and stay easy to read */
   .mono {
-    font-family: var(--font-mono);
+    font-family: var(--font-num);
     font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-medium);
   }
 
   .muted {

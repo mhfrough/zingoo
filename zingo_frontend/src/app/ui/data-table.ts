@@ -18,6 +18,9 @@ import { TABLE_DEFAULTS, loadTableState, saveTableState } from './table-state';
 import { isRich, richToPlain } from './rich-text';
 import { Tag } from './tag';
 
+/** "02 Dec 2026" never splits inside a narrow cell (the time after the comma may go to the next line) */
+const keepDate = (s: string) => s.replace(/(\d{1,2}) (\w{3}) (\d{4})/g, '$1\u00a0$2\u00a0$3');
+
 /** newest first: by the record's date, then by when it was added (rows without either keep their order) */
 function newestFirst<T>(list: T[]): T[] {
   const first = list[0] as Record<string, unknown> | undefined;
@@ -289,7 +292,7 @@ export function pageList(current: number, total: number): (number | '…')[] {
                       @if (c.kind === 'tag') {
                         <app-tag [tone]="c.tone ? c.tone(row) : 'neutral'">{{ text(c, row) }}</app-tag>
                       } @else {
-                        <div class="cell__main" [class.mono]="c.kind === 'mono'" [class.cell__title]="c.kind === 'title'"
+                        <div class="cell__main" [class.mono]="c.kind === 'mono'" [class.cell__title]="c.kind === 'title'" [class.cell__code]="isCode(text(c, row))"
                              [attr.data-tone]="c.valueTone ? c.valueTone(row) || null : null">{{ text(c, row) }}</div>
                       }
                       @if (c.meter) {
@@ -490,8 +493,8 @@ export class DataTable<T> {
     if (!this.stamp() || !first || !('updatedAt' in first) || given.some((c) => c.id === 'stamp')) return given;
     const at = (r: T, k: 'createdAt' | 'updatedAt') => String((r as Record<string, unknown>)[k] ?? '');
     return [...given, {
-      id: 'stamp', label: 'Last update', priority: 2, value: (r) => fmtDateTime(at(r, 'updatedAt')), sortValue: (r) => at(r, 'updatedAt'),
-      sub: (r) => (at(r, 'createdAt') ? `Added ${fmtDate(at(r, 'createdAt'))}` : null),
+      id: 'stamp', label: 'Last update', priority: 2, value: (r) => keepDate(fmtDateTime(at(r, 'updatedAt'))), sortValue: (r) => at(r, 'updatedAt'),
+      sub: (r) => (at(r, 'createdAt') ? `Added ${keepDate(fmtDate(at(r, 'createdAt')))}` : null),
     }];
   });
 
@@ -631,6 +634,11 @@ export class DataTable<T> {
     return c.kind === 'money' || c.kind === 'number' ? `${Math.min(w, 60)}%` : `${w}%`;
   }
 
+  /** a short code with no spaces (SKU, order no., MO-003): kept on one line, never split at its hyphen */
+  protected isCode(v: string) {
+    return v.length > 0 && v.length <= 16 && !/\s/.test(v);
+  }
+
   protected clampPct(v: number) {
     return Math.round(Math.min(1, Math.max(0, v)) * 100);
   }
@@ -645,7 +653,7 @@ export class DataTable<T> {
     switch (c.kind) {
       case 'money': return fmtAmount(v);
       case 'number': return fmtNumber(v);
-      case 'date': return fmtDate(String(v));
+      case 'date': return keepDate(fmtDate(String(v)));
       // a title never breaks inside a code such as Z20-KET (non-breaking hyphen)
       case 'title': return this.flat(String(v)).replace(/(\w)-(?=\w)/g, '$1‑');
       default: return this.flat(String(v));

@@ -4,6 +4,7 @@
  */
 import {
   ChangeDetectionStrategy, Component, Directive, ElementRef, TemplateRef, ViewEncapsulation, afterEveryRender,
+  afterNextRender, DestroyRef,
   contentChildren, effect, inject, input, model, signal, untracked, viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
@@ -75,7 +76,7 @@ export class TabPanel {
           }
         </button>
       }
-      <span class="tabs__bar" aria-hidden="true" [style.--x.px]="bar().x" [style.--w.px]="bar().w"></span>
+      <span class="tabs__bar" aria-hidden="true" [style.--x.px]="bar().x" [style.--y.px]="bar().y" [style.--w.px]="bar().w"></span>
     </div>
     @for (p of panels(); track p.id()) {
       @if (p.id() === active()) {
@@ -99,7 +100,7 @@ export class Tabs {
   readonly remember = input(true);
 
   protected panels = contentChildren(TabPanel);
-  protected bar = signal({ x: 0, w: 0 });
+  protected bar = signal({ x: 0, y: 0, w: 0 });
 
   private uid = nextTabsId++;
   private router = inject(Router);
@@ -107,6 +108,7 @@ export class Tabs {
   private list = viewChild.required<ElementRef<HTMLElement>>('list');
   private query = toSignal(this.route.queryParamMap);
   private started = false;
+  private destroyRef = inject(DestroyRef);
 
   constructor() {
     // URL -> active (first run: URL, then the remembered tab, then the one the page set, then the first tab)
@@ -129,6 +131,13 @@ export class Tabs {
     });
 
     afterEveryRender(() => this.measure());
+
+    // a window resize can wrap the strip onto another line without a render: measure again
+    afterNextRender(() => {
+      const ro = new ResizeObserver(() => this.measure());
+      ro.observe(this.list().nativeElement);
+      this.destroyRef.onDestroy(() => ro.disconnect());
+    });
   }
 
   protected tabDomId(id: string) {
@@ -187,9 +196,10 @@ export class Tabs {
     const list = this.list().nativeElement;
     const el = list.querySelector<HTMLElement>('[aria-selected=true]');
     if (!el) return;
-    const next = { x: el.offsetLeft, w: el.offsetWidth };
+    // the bottom edge of the active tab: the strip wraps onto a second line on laptops
+    const next = { x: el.offsetLeft, y: el.offsetTop + el.offsetHeight, w: el.offsetWidth };
     const cur = this.bar();
-    if (cur.x !== next.x || cur.w !== next.w) {
+    if (cur.x !== next.x || cur.y !== next.y || cur.w !== next.w) {
       this.bar.set(next);
       const left = el.offsetLeft - (list.clientWidth - el.offsetWidth) / 2;
       if (list.scrollWidth > list.clientWidth) list.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });

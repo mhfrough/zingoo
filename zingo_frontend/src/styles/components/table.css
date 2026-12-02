@@ -4,8 +4,8 @@
 
     A column can put extra fields under its main value (.cell__sub), so 11 fields fit in 6 columns.
     The wrapper is a container, so the table reacts to the space it is given (a narrow panel too):
-      >= 900px   all columns
-      640-899px  priority-3 columns fold into the first column (.cell__fold)
+      >= 960px   all columns
+      640-959px  priority-3 columns fold into the first column (.cell__fold); a 1200px laptop lands here
       <  640px   every row becomes a card of label : value lines
   */
   .dt {
@@ -158,19 +158,39 @@
     }
   }
 
-  /* desktop: column headings stay on one line, and the record time never breaks */
-  @container dt (min-width: 900px) {
-    .table th {
-      white-space: nowrap;
-    }
+  .cell__code {
+    white-space: nowrap;
+  }
 
+  /* the first (record) column keeps room for a product or order name: it is the one people read first */
+  @container dt (min-width: 640px) {
+    .table td[data-primary] > .cell {
+      min-inline-size: 7rem;
+    }
+  }
+
+  /* wide desktop: column headings and the record time stay on one line. On a 1200px laptop, or in a table of 8 or
+     more columns, a heading may wrap to two lines instead of pushing the table past the screen */
+  @container dt (min-width: 1100px) {
+    .table:not(:has(thead th:nth-child(8))) th,
     .table td[data-col='stamp'] :is(.cell__main, .cell__sub) {
       white-space: nowrap;
     }
   }
 
+  /* laptop (a 1200px screen): slimmer cell padding and heading tracking so a wide table still fits */
+  @container dt (max-width: 1099px) {
+    .table {
+      --table-cell-pad-x: 0.375rem;
+
+      & th {
+        letter-spacing: 0.02em;
+      }
+    }
+  }
+
   /* tablet: fold priority-3 columns */
-  @container dt (max-width: 899px) {
+  @container dt (max-width: 959px) {
     .table [data-priority='3'] {
       display: none;
     }

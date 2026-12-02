@@ -4,7 +4,7 @@
      Out: the Modal class sets data-closing for one --dur-fast, then closes the dialog, so the exit is animated too.
      Phones: full-screen sheet that slides up (alert dialogs: a short sheet pinned to the bottom edge). */
   .modal {
-    inline-size: min(100% - var(--space-8), var(--modal-w, 36rem));
+    inline-size: min(100% - var(--space-8), var(--modal-w, 40rem));
     max-block-size: min(100dvh - var(--space-8), 52rem);
     margin: auto;
     padding: 0;

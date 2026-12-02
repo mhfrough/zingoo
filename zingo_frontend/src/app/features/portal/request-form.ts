@@ -68,18 +68,25 @@ interface LineValue {
       }
     }
 
+    /* as many columns as fit the panel (field-row lines the inputs up when a label wraps); the product picker
+       takes two of them while there are at least three */
+    .line {
+      container-type: inline-size;
+    }
+
     .line__grid {
       display: grid;
-      grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
       gap: var(--space-2) var(--space-3);
-      align-items: start;
 
       & .span-2 {
         grid-column: span 2;
       }
 
-      @media (max-width: 900px) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+      @container (max-width: 31rem) {
+        & .span-2 {
+          grid-column: 1 / -1;
+        }
       }
     }
 
@@ -219,7 +226,7 @@ interface LineValue {
                     <button appBtn type="button" size="sm" variant="ghost" icon="trash" (click)="removeLine(i)" [attr.aria-label]="'Remove product ' + (i + 1)">Remove</button>
                   }
                 </div>
-                <div class="line__grid">
+                <div class="line__grid field-row">
                   <app-field label="Product" [required]="true" class="span-2" [error]="lineInvalid(i, 'productId') ? 'Choose a product' : null">
                     <app-select formControlName="productId" [options]="optionsFor(i)" placeholder="Choose a product" />
                   </app-field>

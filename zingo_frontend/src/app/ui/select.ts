@@ -75,6 +75,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
       aria-haspopup="listbox"
       [attr.aria-expanded]="open()"
       [attr.aria-controls]="listId"
+      [attr.title]="selected()?.label || null"
       [attr.aria-activedescendant]="open() && !searchable() && active() >= 0 ? optId(active()) : null"
       [attr.aria-label]="ariaLabel() || null"
       [attr.aria-invalid]="invalid() ? 'true' : null"

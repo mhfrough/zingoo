@@ -46,7 +46,7 @@ import { Select, SelectOption } from './select';
 
       &:hover,
       &:focus-visible {
-        border-color: var(--danger, currentColor);
+        border-color: var(--negative, currentColor);
       }
 
       &:disabled {

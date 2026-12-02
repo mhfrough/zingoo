@@ -77,7 +77,7 @@ type LineForm = ReturnType<typeof lineGroup>;
 
     .grid-4 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
       gap: var(--space-3) var(--space-4);
     }
 
@@ -186,7 +186,7 @@ type LineForm = ReturnType<typeof lineGroup>;
       }
 
       & [data-bad] strong {
-        color: var(--danger);
+        color: var(--negative);
       }
     }
 
@@ -212,7 +212,7 @@ type LineForm = ReturnType<typeof lineGroup>;
             <div class="step">
               <section class="block">
                 <header><h3>Invoice classification & customer</h3><p>Who owes you, what type of income it is, and the agreed terms.</p></header>
-                <div class="grid-4">
+                <div class="grid-4 field-row">
                   <app-field label="Income category" [required]="true">
                     <app-select formControlName="category">
                       @for (c of categories(); track c) {
@@ -262,7 +262,7 @@ type LineForm = ReturnType<typeof lineGroup>;
 
               <section class="block">
                 <header><h3>Receipt & dispatch controls</h3><p>Track dispatch and acceptance separately from collections.</p></header>
-                <div class="grid-4">
+                <div class="grid-4 field-row">
                   <app-field label="Delivery / acceptance status" hint="From Settings">
                     <app-select formControlName="deliveryStatus">
                       <option value="">Choose</option>
@@ -333,7 +333,7 @@ type LineForm = ReturnType<typeof lineGroup>;
 
               <section class="block">
                 <header><h3>Commercial adjustments & taxes</h3></header>
-                <div class="grid-4">
+                <div class="grid-4 field-row">
                   <app-field [label]="'Invoice discount (' + cur() + ')'"><app-money-input formControlName="discount" currency="" /></app-field>
                   <app-field label="Sales tax %" hint="Set according to applicable tax law"><app-money-input formControlName="salesTaxPct" currency="" [decimals]="2" [max]="100" /></app-field>
                   <app-field label="Expected withholding tax %" hint="Information only. Applied when a certificate is received">
@@ -344,7 +344,7 @@ type LineForm = ReturnType<typeof lineGroup>;
 
               <section class="block" formGroupName="sellerCosts">
                 <header><h3>Seller-borne costs (PKR)</h3><p>These reduce the contribution margin. Do not include costs already in the unit cost.</p></header>
-                <div class="grid-4">
+                <div class="grid-4 field-row">
                   @for (c of costs; track c[0]) {
                     <app-field [label]="c[1]"><app-money-input [formControlName]="c[0]" currency="" /></app-field>
                   }

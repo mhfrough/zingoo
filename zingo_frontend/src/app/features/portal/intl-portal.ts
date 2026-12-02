@@ -41,17 +41,26 @@ const today = () => new Date().toISOString().slice(0, 10);
   imports: [ReactiveFormsModule, Btn, Field, FileInput, FilesInput, Tag, PlainPipe, RichText, Select],
   styles: `
     :host { display: block; }
-    section { margin-block-end: var(--space-6); }
-    h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
+    /* each block is a card, like the rest of the app */
+    section {
+      margin-block-end: var(--space-4);
+      padding: var(--card-pad);
+      border: 1px solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--surface-card);
+      box-shadow: var(--elev-1);
+    }
+    h2 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
     .lead { margin: 0 0 var(--space-3); color: var(--text-2); font-size: var(--text-sm); }
+    .lead:last-child { margin-block-end: 0; }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); gap: var(--space-2); margin-block-end: var(--space-2); }
-    .cards div { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    .cards div { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); }
     .cards small { display: block; font-size: var(--text-xs); color: var(--text-3); }
     .cards strong { font-variant-numeric: tabular-nums; }
     .notes { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-    .notes li { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); font-size: var(--text-sm); }
-    .notes li[data-kind='overdue'], .notes li[data-kind='advice'] { border-color: var(--danger); }
-    .notes li[data-kind='due'] { border-color: var(--warning); }
+    .notes li { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--text-sm); }
+    .notes li[data-kind='overdue'], .notes li[data-kind='advice'] { border-color: var(--tone-danger-line); background: var(--tone-danger-bg); }
+    .notes li[data-kind='due'] { border-color: var(--tone-warning-line); background: var(--tone-warning-bg); }
     .notes small { display: block; color: var(--text-3); }
     .scroll { overflow-x: auto; }
     .t { inline-size: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -60,7 +69,8 @@ const today = () => new Date().toISOString().slice(0, 10);
     .t .num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .t small { display: block; color: var(--text-3); }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: var(--space-3); align-items: end; }
-    .card { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    /* a form inside a section: a sunken panel, not a second card */
+    .card { margin-block-start: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-sunken); box-shadow: none; }
   `,
   template: `
     @if (acc.value(); as a) {

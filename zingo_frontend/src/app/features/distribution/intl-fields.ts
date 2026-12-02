@@ -212,7 +212,7 @@ export function intlValue(g: IntlGroup) {
 
     .warn {
       margin: 0;
-      color: var(--danger);
+      color: var(--negative);
       font-size: var(--text-sm);
     }
 
@@ -237,6 +237,11 @@ export function intlValue(g: IntlGroup) {
       block-size: var(--control-h);
       font-size: var(--text-sm);
       white-space: nowrap;
+
+      /* default + verification note + remove: a full row of its own, so it never runs past its column */
+      &:has(small) {
+        grid-column: 1 / -1;
+      }
     }
   `,
   template: `

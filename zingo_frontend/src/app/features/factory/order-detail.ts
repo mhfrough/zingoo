@@ -99,7 +99,7 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor' | 'Manufacturer'>
       & li {
         position: relative;
         display: flex;
-        flex: 1 0 4.75rem;
+        flex: 1 0 3.75rem;
         flex-direction: column;
         align-items: center;
         gap: var(--space-1);
@@ -376,10 +376,22 @@ export const ORDER_AUDIENCE = new InjectionToken<'Distributor' | 'Manufacturer'>
         border-block-end: 0;
       }
 
+      /* figures stay on one line; the note under a figure and the headings may wrap, so the table fits the panel */
       & th:not(:first-child),
       & td:not(:first-child) {
         text-align: end;
+      }
+
+      & td:not(:first-child) {
         white-space: nowrap;
+
+        & small {
+          white-space: normal;
+        }
+      }
+
+      & td:first-child {
+        min-inline-size: 9rem;
       }
     }
 

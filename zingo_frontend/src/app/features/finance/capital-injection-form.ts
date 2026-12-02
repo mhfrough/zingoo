@@ -233,7 +233,7 @@ type StreamForm = ReturnType<typeof streamGroup>;
       color: var(--text-3);
 
       &[data-bad] {
-        color: var(--danger);
+        color: var(--negative);
       }
     }
   `,

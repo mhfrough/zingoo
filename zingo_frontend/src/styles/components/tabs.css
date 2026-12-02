@@ -24,6 +24,12 @@
     &::-webkit-scrollbar {
       display: none;
     }
+
+    /* laptops and up: tabs that do not fit wrap onto a second line instead of hiding off the edge */
+    @media (min-width: 761px) {
+      flex-wrap: wrap;
+      overflow-x: visible;
+    }
   }
 
   /* one tab */
@@ -44,6 +50,10 @@
     font-weight: var(--weight-medium);
     white-space: nowrap;
     cursor: pointer;
+
+    @media (max-width: 1440px) {
+      padding: 0 var(--space-4);
+    }
     transition:
       color var(--dur-fast) var(--ease-out),
       background-color var(--dur-fast) var(--ease-out);
@@ -107,11 +117,11 @@
   .tabs__bar {
     position: absolute;
     z-index: 2;
-    inset-block-end: 0;
+    inset-block-start: 0;
     inset-inline-start: 0;
     inline-size: var(--w, 0px);
     block-size: 3px;
-    translate: var(--x, 0px) 0;
+    translate: var(--x, 0px) calc(var(--y, 0px) - 3px);
     border-radius: 3px 3px 0 0;
     background: var(--accent);
     transition:

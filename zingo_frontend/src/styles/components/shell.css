@@ -291,9 +291,12 @@
 
       & small {
         display: block;
+        overflow: hidden;
         font-size: var(--text-xs);
         letter-spacing: 0.08em;
         text-transform: uppercase;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         color: var(--text-3);
       }
 
@@ -334,7 +337,11 @@
 
         & strong {
           display: block;
+          max-inline-size: 12rem;
+          overflow: hidden;
           font-size: var(--text-sm);
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         & small {
@@ -365,6 +372,18 @@
       font: inherit;
     }
 
+    /* the "Switched to …" line stays one line; the name gives way first */
+    & > span:not(.sr-only) {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    & > .btn {
+      flex: none;
+    }
+
     &[data-viewing] {
       padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
       border: 1px solid var(--tone-warning-line);
@@ -377,6 +396,13 @@
       & > span:not(.sr-only) {
         display: none;
       }
+    }
+  }
+
+  /* laptop: while switched to another account the banner already names it, so the user block keeps only its avatar */
+  @media (max-width: 1280px) {
+    .topbar:has(.view-as[data-viewing]) .user .user__meta {
+      display: none;
     }
   }
 

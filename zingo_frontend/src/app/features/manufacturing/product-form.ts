@@ -93,7 +93,7 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
           <div class="templates" formArrayName="packagings">
             @for (g of templates.controls; track g; let i = $index) {
               <div class="tpl" [formGroupName]="i">
-                <div class="tpl__fields">
+                <div class="tpl__fields field-row">
                   <app-field label="Name" [required]="true"><input type="text" formControlName="name" maxlength="60" /></app-field>
                   <app-field label="Pieces per packet" [help]="i === 0 ? 'How many pieces are inside one packet. 1 when the packet itself is the piece.' : undefined">
                     <input type="number" formControlName="piecesPerPacket" min="1" step="1" />
@@ -313,30 +313,11 @@ const r4 = (n: number) => Math.round(n * 10000) / 10000;
       border-block-end: 1px solid var(--border);
     }
 
+    /* as many columns as fit the panel; field-row keeps the inputs of a row in line when a label wraps */
     .tpl__fields {
       display: grid;
-      grid-template-columns: minmax(8rem, 1.3fr) repeat(3, minmax(5.5rem, 1fr)) minmax(6.5rem, 1fr) minmax(6rem, 1fr) minmax(7rem, 1fr);
-      gap: var(--space-2);
-
-      /* label, control and hint rows shared across the row, so every input lines up */
-      & > app-field {
-        display: grid;
-        grid-row: span 3;
-        grid-template-rows: subgrid;
-        row-gap: var(--space-2);
-
-        & > :is(.field__label, .field__head) {
-          align-self: end;
-        }
-      }
-
-      @media (max-width: 1100px) {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-      }
-
-      @media (max-width: 640px) {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      }
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+      gap: var(--space-2) var(--space-3);
     }
 
     .tpl__foot {

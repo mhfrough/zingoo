@@ -27,7 +27,8 @@ export function daysTone(o: OrderMoney): Tone | null {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ReactiveFormsModule, Modal, Field, Btn, MoneyInput, FileInput, Select],
   template: `
-    <app-modal #dlg [(open)]="open" [dirty]="form.dirty" [title]="'Pay on ' + (order()?.orderRef ?? '')" [subtitle]="order()?.products?.join(', ') ?? ''" size="md">
+    <app-modal #dlg [(open)]="open" [dirty]="form.dirty" [title]="'Pay on ' + (order()?.orderRef ?? '')" [subtitle]="order()?.products?.join(', ') ?? ''" size="md"
+      style="--modal-w: 44rem">
       @if (order(); as o) {
         @if (error()) {
           <div class="notice" data-tone="danger" role="alert">{{ error() }}</div>

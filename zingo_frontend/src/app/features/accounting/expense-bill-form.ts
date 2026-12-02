@@ -88,7 +88,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
 
     .grid-4 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
       gap: var(--space-3) var(--space-4);
     }
 
@@ -159,7 +159,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
       }
 
       & [data-bad] strong {
-        color: var(--danger);
+        color: var(--negative);
       }
     }
 
@@ -186,7 +186,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
       <form [id]="formId" [formGroup]="form" (ngSubmit)="create()" class="sections" novalidate>
         <section class="block">
           <header><h3>1. Bill classification & party</h3></header>
-          <div class="grid-4">
+          <div class="grid-4 field-row">
             <app-field label="Bill type" [required]="true" hint="From Settings">
               <app-select formControlName="billType" (valueChange)="onType()">
                 @for (t of billTypes(); track t) {
@@ -256,7 +256,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
 
         <section class="block">
           <header><h3>2. Allocate this bill across one or more streams</h3><p>Edit the amount or the percentage. The total must equal the gross bill amount.</p></header>
-          <div class="grid-4">
+          <div class="grid-4 field-row">
             <app-field label="Allocation mode">
               <app-select formControlName="mode" (valueChange)="onMode()">
                 <option value="single">Single stream</option>
@@ -301,7 +301,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
 
         <section class="block">
           <header><h3>3. Payment & settlement</h3><p>A bill is paid once it is approved, from the documents list (Pay).</p></header>
-          <div class="grid-4">
+          <div class="grid-4 field-row">
             <app-field label="Payment account" hint="From Settings">
               <app-select formControlName="receivingAccount">
                 <option value="">Choose</option>
@@ -331,7 +331,7 @@ type AllocForm = ReturnType<typeof allocGroup>;
 
         <section class="block">
           <header><h3>4. Approval, documents & accounting</h3></header>
-          <div class="grid-4">
+          <div class="grid-4 field-row">
             <app-field label="Approval status">
               <input type="text" [value]="approvalText()" readonly />
             </app-field>
@@ -462,7 +462,7 @@ export class ExpenseBillForm extends FormModal {
   });
   protected approvalText = computed(() => {
     const d = this.doc();
-    if (!d || d.status === 'Draft') return 'Pending approval (after it is created)';
+    if (!d || d.status === 'Draft') return 'Pending, once saved';
     if (d.approved) return 'Approved';
     return `Pending · ${d.signatures.length} of ${d.requiredSignatures} signatures`;
   });

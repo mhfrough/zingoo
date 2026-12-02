@@ -56,7 +56,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
     .problems {
       margin: var(--space-2) 0 0;
-      color: var(--danger);
+      color: var(--negative);
       font-size: var(--text-sm);
     }
 

@@ -123,7 +123,7 @@ const costPerPack = (p: Product) =>
       color: var(--text-2);
 
       &[data-low] {
-        color: var(--danger);
+        color: var(--negative);
       }
     }
 

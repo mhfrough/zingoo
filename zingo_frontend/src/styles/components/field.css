@@ -8,27 +8,24 @@
     Look: soft fill (--surface-field), 44px height, 3:1 border, border + 4px ring animate on focus.
   */
 
-  /* form layout: 4 compact columns (the default), 3 on laptops, 2 on small screens and in a narrow (md) panel,
-     1 on phones; .field--wide spans every column */
+  /* form layout: as many columns as fit (each at least --_min wide), never more than --_cols (4; 2 in a narrow md
+     panel). It follows the width of the form itself, not the screen, so a form in a 50% panel on a 1200px laptop
+     drops to 3 or 2 columns instead of squeezing 4. .field--wide spans every column */
   .form-grid {
+    --_cols: 4;
+    --_min: 12rem; /* room for a select with a two-word value and its arrow */
+    --_gap: var(--space-3);
+
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--form-gap) var(--space-3);
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(min(100%, max(var(--_min), (100% - (var(--_cols) - 1) * var(--_gap)) / var(--_cols))), 1fr)
+    );
+    gap: var(--form-gap) var(--_gap);
 
-    @media (max-width: 1100px) {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .offcanvas[data-size='md'] & {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (max-width: 760px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (max-width: 480px) {
-      grid-template-columns: minmax(0, 1fr);
+    .offcanvas[data-size='md'] &,
+    .modal[data-size='sm'] & {
+      --_cols: 2;
     }
 
     /* a heading that starts a group of fields: always its own full row */
@@ -46,19 +43,20 @@
     & > .formula {
       grid-column: 1 / -1;
     }
+  }
 
-    /* every field shares three rows with its neighbours (label, control, hint), so a label that wraps or a hint
-       under one field never pushes the inputs of that row out of line */
-    & > .field {
-      display: grid;
-      grid-row: span 3;
-      grid-template-rows: subgrid;
-      row-gap: var(--space-2);
-      align-content: start;
+  /* every field shares three rows with its neighbours (label, control, hint), so a label that wraps or a hint
+     under one field never pushes the inputs of that row out of line. .form-grid has it; a form's own grid of
+     fields (line items, templates) gets it with class="field-row" */
+  :is(.form-grid, .field-row) > .field {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: var(--space-2);
+    align-content: start;
 
-      & > :is(.field__label, .field__head) {
-        align-self: end;
-      }
+    & > :is(.field__label, .field__head) {
+      align-self: end;
     }
   }
 

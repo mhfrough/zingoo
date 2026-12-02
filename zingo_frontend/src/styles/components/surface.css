@@ -242,6 +242,11 @@
     }
   }
 
+  /* a notice at the top of a panel or dialog keeps a clear gap from the form under it */
+  :is(.offcanvas__body, .offcanvas__main, .offcanvas__aside, .modal__body) > .notice:not(:last-child) {
+    margin-block-end: var(--space-4);
+  }
+
   /* ── notice (inline message). data-shake gives one short shake, for an error that has just appeared ── */
   .notice {
     display: flex;

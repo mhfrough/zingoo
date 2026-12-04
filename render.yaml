@@ -1,19 +1,12 @@
-# Render Blueprint: the whole app on Render (database, API, web app).
+# Render Blueprint: the API and web app on Render; the database is on Supabase (free plan).
 #
-#   zingo-db   PostgreSQL            (Render SQL)
+#   database   PostgreSQL            Supabase project zingo (njzmylbnzqtkyycdwubb), Singapore, via the session pooler
 #   zingo-api  NestJS API            https://zingo-api.onrender.com/api   (Swagger: /api/docs)
 #   zingo-web  Angular web app       https://zingo-web.onrender.com
 #
 # Secrets are never stored here: the values marked `sync: false` are typed once in the Render dashboard.
 # The first start creates the tables (DB_SYNC) and loads the client's sample data (the seed does nothing once data exists).
 # If Render gives a service a different address (a name was taken), change API_URL on zingo-web and CORS_ORIGIN on zingo-api to match.
-
-databases:
-  - name: zingo-db
-    databaseName: zingo_db
-    user: zingo
-    region: singapore
-    plan: free
 
 services:
   - type: web
@@ -33,18 +26,19 @@ services:
         value: 22
       - key: NODE_ENV
         value: production
+      # Supabase session pooler (IPv4; the direct db.*.supabase.co host is IPv6 only)
       - key: DB_HOST
-        fromDatabase: { name: zingo-db, property: host }
+        value: aws-1-ap-southeast-1.pooler.supabase.com
       - key: DB_PORT
-        fromDatabase: { name: zingo-db, property: port }
+        value: "5432"
       - key: DB_USERNAME
-        fromDatabase: { name: zingo-db, property: user }
-      - key: DB_PASSWORD
-        fromDatabase: { name: zingo-db, property: password }
+        value: postgres.njzmylbnzqtkyycdwubb
+      - key: DB_PASSWORD   # Supabase database password
+        sync: false
       - key: DB_DATABASE
-        fromDatabase: { name: zingo-db, property: database }
+        value: postgres
       - key: DB_SSL
-        value: "false"
+        value: "true"
       # the tables are created by the start command's first step; move to migrations before real customer data
       - key: DB_SYNC
         value: "false"

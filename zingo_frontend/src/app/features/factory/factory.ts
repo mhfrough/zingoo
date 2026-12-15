@@ -1,8 +1,9 @@
 import { recall, remember } from '../../shared/remember';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { of } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
+import { NotificationCenter } from '../../layout/notification-center';
 import { fmtMoney, fmtNumber } from '../../shared/format';
 import { Attention, AttentionItem, Kpi, PageHeader, SelectOption, TabItem, TabPanel, Tabs, ViewAs } from '../../ui';
 import { OpsApi } from '../ops/ops.api';
@@ -150,6 +151,16 @@ export class Factory {
   });
   protected manufacturerOptions = computed<SelectOption<string>[]>(() =>
     (this.manufacturers.value() ?? []).map((m) => ({ value: m.id, label: m.name, sub: m.poc || m.contact || undefined })));
+
+  constructor() {
+    // staff: the pending-actions sidebar shows what the chosen manufacturer has to do
+    const center = inject(NotificationCenter);
+    effect(() => {
+      const id = this.profile.value()?.manufacturer?.id;
+      if (id && !this.isManufacturer()) untracked(() => center.lookAt({ manufacturerId: id }));
+    });
+    inject(DestroyRef).onDestroy(() => center.lookAt(null));
+  }
 
   protected num = fmtNumber;
   protected money = fmtMoney;

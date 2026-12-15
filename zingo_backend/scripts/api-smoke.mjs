@@ -1666,6 +1666,13 @@ ok('nobody is told about their own action', !(await nHas(T.dist, 'request.filed'
 const nOwnerWait = await nWait(T.owner);
 ok('the company sees the request as waiting on Zen Foods (on them)', nOwnerWait.some((w) => w.refNo === nReq?.refNo && w.waitingOn === 'Zen Foods' && w.mine));
 ok('the distributor sees it waiting on Zen Foods', (await nWait(T.dist)).some((w) => w.refNo === nReq?.refNo && w.waitingOn === 'Zen Foods' && !w.mine));
+const nDistAll = []; // every pending action the distributor was shown along the way
+const nReqItem = nOwnerWait.find((w) => w.refNo === nReq?.refNo);
+ok('a pending action says what to do, where, and on which record; a choice is never pre-picked',
+  nReqItem?.action === 'Accept or reject' && nReqItem?.link === '/admin/partner-portal?tab=desk' && nReqItem?.target === nReq?.id && nReqItem?.act === null, JSON.stringify(nReqItem));
+const nPend = (await call(T.owner, 'GET', '/notifications/pending')).json;
+ok('the sidebar call gives the unread count and the same items', nPend?.unread >= 1 && nPend?.items?.length === nOwnerWait.length, JSON.stringify([nPend?.unread, nPend?.items?.length, nOwnerWait.length]));
+ok('a Viewer sees open items but none is on them', (await nWait(T.audit)).length > 0 && (await nWait(T.audit)).every((w) => !w.mine && !w.act));
 ok('the bell counts unread notices and items on the reader', (await call(T.owner, 'GET', '/notifications/counts')).json?.unread >= 1 && (await call(T.owner, 'GET', '/notifications/counts')).json?.waiting >= 1);
 await call(T.sales, 'POST', `/portal/requests/${nReq.id}/reject`, { note: 'Out of stock this week' });
 const nRej = (await nList(T.dist)).items.find((n) => n.kind === 'request.rejected' && n.refNo === nReq.refNo);
@@ -1684,7 +1691,8 @@ const nShip = (await call(p3Maker, 'POST', '/production-shipments', { orderId: n
 const nDisp = (await nList(T.dist)).items.find((n) => n.kind === 'shipment.dispatched' && n.refNo === nShip?.refNo);
 ok('a dispatch tells the distributor (with vehicle and waybill)', nDisp && nDisp.body.includes('TLR-9') && nDisp.link === '/admin/partner-portal?tab=stock', JSON.stringify(nDisp));
 ok('a dispatch tells the company', await nHas(T.owner, 'shipment.dispatched', nShip?.refNo) && await nHas(T.sales, 'shipment.dispatched', nShip?.refNo));
-ok('the delivery waits on the distributor', (await nWait(T.dist)).some((w) => w.refNo === nShip?.refNo && w.mine));
+nDistAll.push(...await nWait(T.dist));
+ok('the delivery waits on the distributor', nDistAll.some((w) => w.refNo === nShip?.refNo && w.mine && w.act === 'receive' && w.action === 'Confirm receipt' && w.party === 'Zen Foods'));
 await call(T.dist, 'POST', `/production-shipments/${nShip.id}/receive`, { date: nDay, receivedContainers: 1 });
 ok('the receipt tells the manufacturer and the company', await nHas(p3Maker, 'shipment.received', nShip.refNo) && await nHas(T.owner, 'shipment.received', nShip.refNo));
 
@@ -1706,6 +1714,8 @@ ok('the manufacturer is told and has to act', await nHas(p3Maker, 'delivery-clai
 ok('the company is told (Admin, Manufacturing, Distribution) and sees it waiting on the manufacturer',
   await nHas(T.owner, 'delivery-claim.filed', nC.refNo) && await nHas(T.factory, 'delivery-claim.filed', nC.refNo) && await nHas(T.sales, 'delivery-claim.filed', nC.refNo)
   && (await nWait(T.owner)).some((w) => w.refNo === nC.refNo && !w.mine && w.waitingOn === p5Mo.manufacturer.name));
+nDistAll.push(...await nWait(T.dist));
+ok('the distributor sees its claim waiting on Zen Foods', nDistAll.some((w) => w.refNo === nC.refNo && w.waitingOn === 'Zen Foods' && !w.mine));
 ok('each side lists the claim: distributor, manufacturer and staff', ((await call(T.dist, 'GET', '/delivery-claims')).json ?? []).some((c) => c.id === nC.id)
   && ((await call(p3Maker, 'GET', '/delivery-claims')).json ?? []).some((c) => c.id === nC.id) && ((await call(T.owner, 'GET', '/delivery-claims')).json ?? []).some((c) => c.id === nC.id));
 ok('another manufacturer neither sees nor decides it', !((await call(p3OtherT, 'GET', '/delivery-claims')).json ?? []).some((c) => c.id === nC.id)
@@ -1735,6 +1745,9 @@ ok('the ledger still balances after claims', (await call(T.owner, 'GET', '/repor
 const nPr = (await call(p3Maker, 'POST', '/mfr-payment-requests', { orderId: nMo.id, kind: 'Balance', amount: 1000 })).json;
 ok('a payment request tells Finance and Manufacturing', await nHas(T.finance, 'payment-request.filed', nPr?.refNo) && await nHas(T.factory, 'payment-request.filed', nPr?.refNo));
 ok('it waits on Finance', (await nWait(T.finance)).some((w) => w.refNo === nPr?.refNo && w.mine));
+const nPrItem = async (t) => (await nWait(t)).find((w) => w.refNo === nPr?.refNo);
+ok('an unsigned payment request asks for a signature', (await nPrItem(T.finance))?.action === 'Sign or reject', JSON.stringify(await nPrItem(T.finance)));
+ok('the manufacturer sees it waiting on Zen Foods', (await nPrItem(p3Maker))?.waitingOn === 'Zen Foods' && !(await nPrItem(p3Maker))?.mine);
 await call(T.finance, 'POST', `/mfr-payment-requests/${nPr.id}/reject`, { reason: 'Send the invoice first' });
 ok('the manufacturer is told it was rejected, with the reason', (await nList(p3Maker)).items.some((n) => n.kind === 'payment-request.rejected' && n.refNo === nPr.refNo && n.body.includes('Send the invoice first')));
 ok('the manufacturer never sees distributor payment notices', !(await nList(p3Maker)).items.some((n) => n.kind.startsWith('advice.') || n.kind.startsWith('request.')));
@@ -1748,6 +1761,32 @@ ok('opening a notice marks only it read', nBefore >= 2 && nAfter === nBefore - 1
 ok('reading it as the distributor does not mark it read for staff', (await nList(T.owner)).unread > 0);
 ok('ids must be uuids -> 400', (await call(T.dist, 'POST', '/notifications/read', { ids: ['x'] })).status === 400);
 ok('mark all read clears the badge', (await call(T.dist, 'POST', '/notifications/read', {})).json?.unread === 0);
+
+// pending actions: complete, reachable and private, for every login
+for (const [who, t] of Object.entries({ owner: T.owner, factory: T.factory, finance: T.finance, investor: T.partner, sales: T.sales, exporter: T.exporter, viewer: T.audit, distributor: T.dist, manufacturer: p3Maker })) {
+  const rows = await nWait(t);
+  const pages = (await call(t, 'GET', '/auth/me')).json?.pages ?? [];
+  const bad = rows.filter((w) => !w.title || !w.target || !w.since || (w.mine && !w.action) || !pages.includes(w.link.split('?')[0].split('/')[2].replace('partner-portal', 'portal').replace('factory-portal', 'factory')));
+  ok(`pending actions of the ${who} (${rows.length}) are complete and only lead to pages they can open`, Array.isArray(rows) && bad.length === 0, JSON.stringify(bad.slice(0, 2)));
+}
+// staff on a partner's portal also get that partner's own list; partner logins cannot ask for another partner
+const nDistId = (await call(T.dist, 'GET', '/auth/me')).json?.distributorId;
+const nMfrId = (await call(p3Maker, 'GET', '/auth/me')).json?.manufacturerId;
+const nAs = async (t, q) => (await call(t, 'GET', `/notifications/pending?${q}`)).json?.partner;
+const nDistPart = await nAs(T.owner, `distributorId=${nDistId}`);
+ok('staff on the distributor portal get what that distributor has to do', !!nDistPart?.name && nDistPart.items.filter((i) => i.mine).length === (await nWait(T.dist)).filter((i) => i.mine).length
+  && nDistPart.items.filter((i) => i.mine).every((i) => i.waitingOn === nDistPart.name), JSON.stringify(nDistPart).slice(0, 200));
+const nMfrPart = await nAs(T.owner, `manufacturerId=${nMfrId}`);
+ok('staff on the manufacturer portal get what that manufacturer has to do', !!nMfrPart?.name && nMfrPart.items.length === (await nWait(p3Maker)).length, JSON.stringify(nMfrPart).slice(0, 200));
+ok('a partner login or a role without that portal gets no other partner\'s list', (await nAs(p3Maker, `distributorId=${nDistId}`)) === null && (await nAs(T.dist, `manufacturerId=${nMfrId}`)) === null
+  && (await nAs(T.factory, `distributorId=${nDistId}`)) === null && (await nAs(T.sales, `manufacturerId=${nMfrId}`)) === null);
+ok('a bad partner id -> 400', (await call(T.owner, 'GET', '/notifications/pending?distributorId=x')).status === 400);
+const nMakers = ((await call(T.owner, 'GET', '/manufacturers')).json ?? []).map((m) => m.name);
+ok('a distributor never reads a manufacturer name in its pending actions', nMakers.length > 0 && !nMakers.some((n) => JSON.stringify(nDistAll).includes(n)), JSON.stringify(nMakers));
+ok('what is on the reader comes first, overdue before the rest', await (async () => {
+  const k = (await nWait(T.owner)).map((w) => (w.mine ? 0 : 2) + (w.overdue ? 0 : 1));
+  return k.length > 1 && k.every((n, i) => !i || k[i - 1] <= n);
+})());
 
 // ── K gaps: a request becomes a production order; the distributor collects from the factory; distributor dispatches ──
 const kDay = nDay;

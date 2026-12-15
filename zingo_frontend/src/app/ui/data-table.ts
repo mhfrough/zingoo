@@ -5,13 +5,15 @@
  */
 import { Select } from './select';
 import {
-  ChangeDetectionStrategy, Component, ViewEncapsulation, booleanAttribute, computed, effect, inject, input, output,
-  signal, untracked,
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewEncapsulation, booleanAttribute, computed, effect,
+  inject, input, output, signal, untracked,
 } from '@angular/core';
 import { Tone, fmtAmount, fmtDate, fmtDateTime, fmtNumber } from '../shared/format';
 import { Btn } from './button';
 import { EmptyState } from './blocks';
 import { IconComponent, IconName } from './icon';
+import { prefersReducedMotion } from './motion';
+import { RowFocus, isTarget } from './row-focus';
 import { SearchBox } from './search';
 import { Skeleton } from './skeleton';
 import { TABLE_DEFAULTS, loadTableState, saveTableState } from './table-state';
@@ -278,7 +280,7 @@ export function pageList(current: number, total: number): (number | '…')[] {
           } @else {
             @for (row of pageRows(); track $index) {
               @let acts = actions() ? actions()!(row) : [];
-              <tr [style.--i]="$index">
+              <tr [style.--i]="$index" [attr.data-focus]="isMarked(row) ? '' : null">
                 @for (c of cols(); track c.id; let first = $first) {
                   <td [attr.data-label]="c.label" [attr.data-col]="c.id" [attr.data-priority]="c.priority ?? 1"
                       [attr.data-end]="isEnd(c) ? '' : null" [attr.data-primary]="first ? '' : null">
@@ -486,6 +488,12 @@ export class DataTable<T> {
   private defaults = inject(TABLE_DEFAULTS, { optional: true });
   private loaded = false;
 
+  /** a record the pending-actions sidebar asked to show (row-focus.ts); tinted here for a few seconds */
+  private focus = inject(RowFocus);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private marked = signal<string | null>(null);
+  private markTimers: ReturnType<typeof setTimeout>[] = [];
+
   /** the given columns, plus "Last update" (updated time, added date below) for stored records */
   protected cols = computed<TableColumn<T>[]>(() => {
     const given = this.columns();
@@ -625,6 +633,43 @@ export class DataTable<T> {
       const t = setTimeout(() => this.query.emit(q), 250);
       onCleanup(() => clearTimeout(t));
     });
+
+    // the record asked for is in this table (and offers the action asked for): show it
+    effect(() => {
+      const want = this.focus.wanted();
+      if (!want || this.loading()) return;
+      const acts = this.actions();
+      const row = this.rows().find((r) => isTarget(r, want.target) && (!want.act || acts?.(r).some((a) => a.id === want.act)));
+      if (row) untracked(() => this.showRow(row, want.target, want.act));
+    });
+    inject(DestroyRef).onDestroy(() => this.markTimers.forEach(clearTimeout));
+  }
+
+  protected isMarked(row: T) {
+    const target = this.marked();
+    return !!target && isTarget(row, target);
+  }
+
+  /** turn to the row's page, tint it, scroll to it, then open its form (or put the keyboard on its first button) */
+  private showRow(row: T, target: string, act: string | null) {
+    this.focus.take();
+    this.markTimers.forEach(clearTimeout);
+    // a saved search or filter may hide the row
+    if (!this.filtered().includes(row)) this.clearAll();
+    this.markTimers = [
+      // after the effect that puts a new search or filter back on page 1
+      setTimeout(() => {
+        if (!this.serverMode()) this.goto(Math.floor(Math.max(0, this.filtered().findIndex((r) => isTarget(r, target))) / this.size()) + 1);
+        this.marked.set(target);
+      }),
+      setTimeout(() => {
+        const tr = this.host.nativeElement.querySelector<HTMLElement>('tr[data-focus]');
+        tr?.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
+        if (act) this.emit(act, row);
+        else tr?.querySelector<HTMLElement>('.cell-actions button')?.focus({ preventScroll: true });
+      }, 150),
+      setTimeout(() => this.marked.set(null), 8_000),
+    ];
   }
 
   // ── cells ──

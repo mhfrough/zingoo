@@ -158,6 +158,8 @@
 
     /* layout (compact; see the density blocks at the end of this file) */
     --sidebar-w: 13.5rem;
+    --pending-w: 17rem;
+    --pending-notch: 1.625rem;
     --topbar-h: 2.75rem;
     --content-max: 100rem;
     --gutter: clamp(0.625rem, 0.3rem + 1.2dvw, 1.125rem);

@@ -1,0 +1,269 @@
+@layer components {
+  /* pending actions (layout/pending-panel.ts): a docked right column on wide screens, else a notch on the right edge
+     that opens the same list in an offcanvas */
+  .app:has(> .pending[data-docked]) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--pending-w);
+  }
+
+  .pending:not([data-docked]) {
+    position: fixed;
+    inset-block-start: 40dvh;
+    inset-inline-end: 0;
+    z-index: var(--z-sticky);
+  }
+
+  /* the notch never sits on a row's buttons: the page keeps its width free */
+  .app:has(> .pending:not([data-docked])) .content {
+    padding-inline-end: max(var(--gutter), calc(var(--pending-notch) + var(--space-1)));
+  }
+
+  .pending__notch {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-1);
+    inline-size: var(--pending-notch);
+    padding: var(--space-3) 0;
+    border: 1px solid var(--accent);
+    border-inline-end: 0;
+    border-start-start-radius: var(--radius-md);
+    border-end-start-radius: var(--radius-md);
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: var(--elev-2);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    cursor: pointer;
+
+    &[data-late] {
+      border-color: var(--danger-solid);
+      background: var(--danger-solid);
+    }
+
+    &[data-empty] {
+      border-color: var(--border-strong);
+      background: var(--surface-card);
+      color: var(--text-2);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--focus-ring);
+    }
+  }
+
+  .pending__dock {
+    position: sticky;
+    inset-block-start: 0;
+    display: flex;
+    flex-direction: column;
+    block-size: 100dvh;
+    border-inline-start: 1px solid var(--border);
+    background: var(--surface-card);
+  }
+
+  .pending__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+    block-size: var(--topbar-h);
+    padding-inline: var(--space-4) var(--space-2);
+    border-block-end: 1px solid var(--border);
+
+    & h2 {
+      margin: 0;
+      font-size: var(--text-md);
+      font-weight: var(--weight-semibold);
+    }
+
+    & .btn {
+      margin-inline-start: auto;
+    }
+  }
+
+  .pending__count {
+    min-inline-size: 1.25rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-bold);
+    line-height: 1;
+    text-align: center;
+
+    &[data-late] {
+      background: var(--danger-solid);
+    }
+  }
+
+  .pending__body {
+    flex: 1;
+    min-block-size: 0;
+    padding: var(--space-3) var(--space-3) var(--space-8);
+  }
+
+  .pending {
+    & ul {
+      display: grid;
+      gap: var(--space-2);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    & .pending__group {
+      margin-block-end: var(--space-5);
+
+      & h3 {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        margin: 0 0 var(--space-2);
+        color: var(--text-2);
+        font-size: var(--text-xs);
+        font-weight: var(--weight-semibold);
+      }
+    }
+
+    & :is(h3, summary) > span {
+      color: var(--text-3);
+      font-weight: var(--weight-medium);
+      font-variant-numeric: tabular-nums;
+    }
+
+    & .pending__item {
+      display: grid;
+      justify-items: start;
+      gap: 2px;
+      inline-size: 100%;
+      padding: var(--space-2) var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-card);
+      color: var(--text);
+      font: inherit;
+      line-height: var(--leading-snug);
+      text-align: start;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+      transition:
+        border-color var(--dur-fast) var(--ease-out),
+        background-color var(--dur-fast) var(--ease-out);
+
+      &:hover {
+        border-color: var(--accent);
+        background: var(--table-hover);
+      }
+
+      &:focus-visible {
+        outline: none;
+        box-shadow: var(--focus-ring);
+      }
+    }
+
+    & .pending__ref,
+    & .pending__meta {
+      color: var(--text-3);
+      font-size: var(--text-xs);
+    }
+
+    & .pending__ref b {
+      color: var(--text-2);
+      font-weight: var(--weight-semibold);
+      white-space: nowrap;
+    }
+
+    & .pending__title {
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
+    }
+
+    & .pending__cta {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      color: var(--accent-text);
+      font-size: var(--text-sm);
+      font-weight: var(--weight-semibold);
+    }
+
+    /* the next step on the left, its date on the right */
+    & .pending__foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0 var(--space-2);
+      inline-size: 100%;
+
+      & > :last-child {
+        margin-inline-start: auto;
+        white-space: nowrap;
+      }
+    }
+
+    & .pending__more {
+      margin-block-start: var(--space-2);
+      padding: var(--space-1) 0;
+      border: 0;
+      background: none;
+      color: var(--accent-text);
+      font: inherit;
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      cursor: pointer;
+    }
+
+    & .pending__empty {
+      display: grid;
+      justify-items: center;
+      gap: var(--space-2);
+      padding: var(--space-8) var(--space-3);
+      color: var(--text-3);
+      font-size: var(--text-sm);
+      text-align: center;
+    }
+
+    & .pending__none {
+      margin: 0 0 var(--space-4);
+      color: var(--text-3);
+      font-size: var(--text-sm);
+    }
+
+    & .pending__fold {
+      padding-block: var(--space-3);
+      border-block-start: 1px solid var(--border);
+
+      & > .pending__group:first-of-type {
+        margin-block-start: var(--space-3);
+      }
+
+      & summary {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        color: var(--text-2);
+        font-size: var(--text-xs);
+        font-weight: var(--weight-semibold);
+        list-style: none;
+        cursor: pointer;
+
+        &::-webkit-details-marker {
+          display: none;
+        }
+      }
+
+      &[open] summary {
+        margin-block-end: var(--space-2);
+
+        & .icon {
+          rotate: 90deg;
+        }
+      }
+    }
+  }
+}

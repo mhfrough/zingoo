@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ActionsModule } from './actions/actions.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
@@ -51,6 +52,7 @@ import { PlatformModule } from './platform/platform.module';
 
     // in-app notifications (global: every flow sends them)
     NotificationsModule,
+    ActionsModule,
 
     // masters
     CatalogModule,

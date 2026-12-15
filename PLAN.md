@@ -540,3 +540,11 @@ Plan and answers: `instruction and plans/client-tasks-2026-11-26-plan.md` (L0-L8
 - UI pass (2026-11-26, local first): checkboxes and radios 16px everywhere (also outside .check), checkbox corner 4px, smaller switch; unnamed Angular radios no longer look checked (browser counts them indeterminate); half-width tables stay tables (phone cards only under 480px); table headings and Last update on one line on desktop; product titles never break inside a code; cash reconciliation shows names for the newer record types (no DIST_RECEIPT / MFR_REQ_PAY codes).
 - Author credit: index.html / humans.txt point to mhfrough.github.io; a quiet credit dot on the sign-in footer opens it with UTM tags and the host (shared/author.ts). How-to for other projects: docs/author-credit-backlink.md.
 - Root: when ROOT_EMAIL names an existing login, it becomes the super admin with ROOT_PASSWORD (the old one stays a normal Admin). The app reads the signed-in user fresh on each visit (auth/me), so a new role shows without signing out.
+
+## 20. Pending-actions sidebar (2026-12-15, client request)
+
+- What is open and on whom is worked out in `zingo_backend/src/actions` (GET notifications/pending, plus the older counts and waiting): staff by role and signing seat, a distributor by its portal role, a manufacturer. Each item has the next step, the page and tab, the record and, when there is one form to open, the row action.
+- Right sidebar (`layout/pending-panel.ts`): docked from 1536px up (can be folded, remembered), a notch with the count and an offcanvas below that. The open page's items come first, the other pages and "Waiting on others" are folded. Staff on a partner's portal see the chosen distributor's or manufacturer's own list on top.
+- Choosing an item opens the page and tab, turns the table to the record, highlights it and opens its form (`ui/row-focus.ts`, in memory only, never in the address). Accept / reject choices are never pre-picked.
+- The bell keeps the updates; its Waiting list moved to the sidebar. A distributor no longer reads manufacturer names there.
+- Adding a flow: add its item in `actions.service.ts`; `act` is the row action id of the table on that page.

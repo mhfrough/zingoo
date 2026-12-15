@@ -74,6 +74,13 @@
         background: var(--table-hover);
       }
 
+      /* the record a pending action pointed at */
+      &[data-focus]:not(.is-skeleton) {
+        background: var(--tone-warning-bg);
+        outline: 1px solid var(--accent);
+        outline-offset: -1px;
+      }
+
       &:last-child > td {
         border-block-end: 0;
       }

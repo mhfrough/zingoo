@@ -103,6 +103,8 @@
     </main>
   </div>
 
+  <app-pending-panel [page]="current()?.path ?? ''" (go)="openPending($event)" />
+
   <button type="button" class="btn btn-icon to-top no-print" aria-label="Back to top" title="Back to top"
           [attr.data-show]="showTop() ? '' : null" [attr.tabindex]="showTop() ? 0 : -1" (click)="toTop()">
     <app-icon name="arrow-up" [size]="18" />

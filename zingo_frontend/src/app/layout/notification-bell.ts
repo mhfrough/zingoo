@@ -19,18 +19,6 @@ export interface AppNotice {
   read: boolean;
 }
 
-export interface WaitItem {
-  kind: string;
-  refNo: string;
-  title: string;
-  party: string;
-  waitingOn: string;
-  mine: boolean;
-  since: string;
-  link: string | null;
-  tone: Tone;
-}
-
 /** how long ago, in words ("just now", "5 min ago", "3 h ago", "12 Nov 2026") */
 function ago(iso: string): string {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -42,9 +30,9 @@ function ago(iso: string): string {
 }
 
 /**
- * The bell in the top bar, for every login. "Updates" are notices about what happened (newest first, unread
- * highlighted); "Waiting" lists every open request this login can see and who has to act on it. Counts refresh
- * every 45 seconds while the tab is visible, after every navigation and after any change on a page.
+ * The bell in the top bar, for every login: notices about what happened, newest first, unread highlighted. What is
+ * still open and has to be done is in the pending-actions sidebar (pending-panel.ts). This component keeps the shared
+ * NotificationCenter fresh: every 45 seconds while the tab is visible, and after every navigation.
  */
 @Component({
   selector: 'app-notification-bell',
@@ -79,43 +67,7 @@ function ago(iso: string): string {
 
       & .notices__bar {
         display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        flex-wrap: wrap;
-      }
-
-      & .notices__seg {
-        display: inline-flex;
-        padding: 2px;
-        border-radius: var(--radius-md);
-        background: var(--surface-sunken);
-
-        & button {
-          border: 0;
-          background: transparent;
-          color: var(--text-2);
-          font: inherit;
-          font-size: var(--text-sm);
-          font-weight: var(--weight-medium);
-          padding: var(--space-1) var(--space-3);
-          border-radius: var(--radius-sm);
-          cursor: pointer;
-
-          &[aria-pressed='true'] {
-            background: var(--surface-card);
-            color: var(--text);
-            box-shadow: var(--elev-1);
-          }
-
-          &:focus-visible {
-            outline: none;
-            box-shadow: var(--focus-ring);
-          }
-        }
-      }
-
-      & .notices__spacer {
-        flex: 1;
+        justify-content: flex-end;
       }
 
       & .notices__list {
@@ -152,10 +104,6 @@ function ago(iso: string): string {
         &[data-unread] {
           background: var(--tone-info-bg);
           border-color: var(--tone-info-line);
-        }
-
-        &[data-mine] {
-          border-color: var(--tone-warning-line);
         }
       }
 
@@ -212,71 +160,37 @@ function ago(iso: string): string {
       }
     </button>
 
-    <app-offcanvas [(open)]="open" title="Notifications" [subtitle]="subtitle()" size="md">
+    <app-offcanvas [(open)]="open" title="Notifications" subtitle="What happened on your requests and orders" size="md">
       <div class="notices">
-        <div class="notices__bar">
-          <div class="notices__seg" role="group" aria-label="Show">
-            <button type="button" [attr.aria-pressed]="view() === 'updates'" (click)="view.set('updates')">
-              Updates{{ center.unread() ? ' (' + center.unread() + ')' : '' }}
-            </button>
-            <button type="button" [attr.aria-pressed]="view() === 'waiting'" (click)="view.set('waiting'); loadWaiting()">
-              Waiting{{ center.waiting() ? ' (' + center.waiting() + ' on you)' : '' }}
-            </button>
-          </div>
-          <span class="notices__spacer"></span>
-          @if (view() === 'updates' && center.unread()) {
+        @if (center.unread()) {
+          <div class="notices__bar">
             <button type="button" class="btn" data-size="sm" data-variant="ghost" (click)="readAll()">Mark all read</button>
-          }
-        </div>
-
-        @if (view() === 'updates') {
-          @if (items().length) {
-            <ul class="notices__list">
-              @for (n of items(); track n.id) {
-                <li>
-                  <button type="button" class="notice" [attr.data-unread]="n.read ? null : ''" (click)="openNotice(n)">
-                    <span class="notice__dot" [attr.data-tone]="n.tone" aria-hidden="true"></span>
-                    <span>
-                      <span class="notice__title">{{ n.title }}</span>
-                      @if (n.body) {
-                        <span class="notice__body">{{ n.body }}</span>
-                      }
-                      <span class="notice__meta">
-                        @if (!n.read) { <app-tag tone="info">New</app-tag> }
-                        @if (n.refNo) { <span>{{ n.refNo }}</span> }
-                        @if (n.actorName) { <span>by {{ n.actorName }}</span> }
-                        <span>{{ ago(n.createdAt) }}</span>
-                      </span>
+          </div>
+        }
+        @if (items().length) {
+          <ul class="notices__list">
+            @for (n of items(); track n.id) {
+              <li>
+                <button type="button" class="notice" [attr.data-unread]="n.read ? null : ''" (click)="openNotice(n)">
+                  <span class="notice__dot" [attr.data-tone]="n.tone" aria-hidden="true"></span>
+                  <span>
+                    <span class="notice__title">{{ n.title }}</span>
+                    @if (n.body) {
+                      <span class="notice__body">{{ n.body }}</span>
+                    }
+                    <span class="notice__meta">
+                      @if (!n.read) { <app-tag tone="info">New</app-tag> }
+                      @if (n.refNo) { <span>{{ n.refNo }}</span> }
+                      @if (n.actorName) { <span>by {{ n.actorName }}</span> }
+                      <span>{{ ago(n.createdAt) }}</span>
                     </span>
-                  </button>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="notices__empty">{{ loading() ? 'Loading…' : 'No notifications yet. Requests, approvals, dispatches and claims show up here.' }}</p>
-          }
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
         } @else {
-          @if (waiting().length) {
-            <ul class="notices__list">
-              @for (w of waiting(); track w.kind + w.refNo) {
-                <li>
-                  <button type="button" class="notice" [attr.data-mine]="w.mine ? '' : null" (click)="go(w.link)" [disabled]="!w.link">
-                    <span class="notice__dot" [attr.data-tone]="w.tone" aria-hidden="true"></span>
-                    <span>
-                      <span class="notice__title">{{ w.kind }} {{ w.refNo }}: {{ w.title }}</span>
-                      <span class="notice__meta">
-                        <app-tag [tone]="w.mine ? 'warning' : 'neutral'">{{ w.mine ? 'Waiting on you' : 'Waiting on ' + w.waitingOn }}</app-tag>
-                        <span>{{ w.party }}</span>
-                        <span>since {{ fmtDate(w.since) }}</span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="notices__empty">{{ loading() ? 'Loading…' : 'Nothing is open. Every request has an answer.' }}</p>
-          }
+          <p class="notices__empty">{{ loading() ? 'Loading…' : 'No notifications yet. Requests, approvals, dispatches and claims show up here.' }}</p>
         }
       </div>
     </app-offcanvas>
@@ -288,22 +202,13 @@ export class NotificationBell {
   protected center = inject(NotificationCenter);
 
   protected open = signal(false);
-  protected view = signal<'updates' | 'waiting'>('updates');
   protected items = signal<AppNotice[]>([]);
-  protected waiting = signal<WaitItem[]>([]);
   protected loading = signal(false);
 
-  protected badge = computed(() => this.center.unread() + this.center.waiting());
-  protected label = computed(() => {
-    const u = this.center.unread();
-    const w = this.center.waiting();
-    const parts = [u && `${u} unread`, w && `${w} waiting on you`].filter(Boolean);
-    return `Notifications${parts.length ? ` (${parts.join(', ')})` : ''}`;
-  });
-  protected subtitle = computed(() => (this.view() === 'updates' ? 'What happened on your requests and orders' : 'Open requests and who has to act'));
+  protected badge = this.center.unread;
+  protected label = computed(() => (this.badge() ? `Notifications (${this.badge()} unread)` : 'Notifications'));
 
   protected ago = ago;
-  protected fmtDate = fmtDate;
 
   constructor() {
     this.center.refresh();
@@ -323,12 +228,7 @@ export class NotificationBell {
   protected toggle() {
     const next = !this.open();
     this.open.set(next);
-    if (next) {
-      // land on what needs the reader: unread updates first, else the open items on them
-      if (!this.center.unread() && this.center.waiting()) this.view.set('waiting');
-      this.loadUpdates();
-      this.loadWaiting();
-    }
+    if (next) this.loadUpdates();
   }
 
   private loadUpdates() {
@@ -340,16 +240,6 @@ export class NotificationBell {
         this.loading.set(false);
       },
       error: () => this.loading.set(false),
-    });
-  }
-
-  protected loadWaiting() {
-    this.api.get<WaitItem[]>('notifications/waiting').subscribe({
-      next: (w) => {
-        this.waiting.set(w);
-        this.center.waiting.set(w.filter((x) => x.mine).length);
-      },
-      error: () => {},
     });
   }
 

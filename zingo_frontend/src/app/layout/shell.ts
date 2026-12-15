@@ -1,5 +1,5 @@
 import {
-  ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal,
+  ChangeDetectionStrategy, Component, DestroyRef, EnvironmentInjector, computed, effect, inject, signal, viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -12,16 +12,18 @@ import { SettingsStore } from '../core/settings.store';
 import { Identity, PlatformStore } from '../core/platform.store';
 import { NAV, NAV_GROUPS, homePath, visibleNav } from '../portal.config';
 import { errorText } from '../shared/errors';
-import { CONNECTION_STATUS, ConnectionStatus, IconComponent, ToastService, UnsavedChanges } from '../ui';
+import { CONNECTION_STATUS, ConnectionStatus, IconComponent, RowFocus, ToastService, UnsavedChanges } from '../ui';
 import { ViewAsOption } from '../core/auth.service';
 import { prefersReducedMotion } from '../ui/motion';
 import { NotificationBell } from './notification-bell';
+import { PendingItem } from './notification-center';
+import { PendingPanel } from './pending-panel';
 
 /** Sidebar + top bar around every portal page. Below 1100px the sidebar is a drawer. */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, ConnectionStatus, NotificationBell],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, ConnectionStatus, NotificationBell, PendingPanel],
   templateUrl: './shell.html',
 })
 export class Shell {
@@ -153,6 +155,27 @@ export class Shell {
     let back: string | null = null;
     try { back = sessionStorage.getItem('zg-back-to'); sessionStorage.removeItem('zg-back-to'); } catch { /* storage blocked */ }
     location.assign(back && back.startsWith('/admin/') ? back : '/admin/settings');
+  }
+
+  private rowFocus = inject(RowFocus);
+  private injector = inject(EnvironmentInjector);
+  private outlet = viewChild.required(RouterOutlet);
+
+  /** a pending action was chosen: go to its page and tab, show the record there and open its form */
+  protected async openPending(i: PendingItem) {
+    const here = i.link.split('?')[0] === this.path();
+    if (here) {
+      // already on that page: start it again, so its tables hold what the sidebar just read
+      if (!(await this.unsaved.confirmLeave())) return;
+      await this.router.navigateByUrl(i.link);
+      const outlet = this.outlet();
+      const route = outlet.activatedRoute;
+      outlet.deactivate();
+      outlet.activateWith(route, this.injector);
+    } else if ((await this.router.navigateByUrl(i.link)) === false) {
+      return; // the reader kept an unsaved form
+    }
+    this.rowFocus.show(i);
   }
 
   protected toTop() {

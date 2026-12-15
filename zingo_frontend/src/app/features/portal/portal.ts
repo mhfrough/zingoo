@@ -2,7 +2,7 @@ import { concat, toArray } from 'rxjs';
 import { OrderTimeline } from '../factory/answer-forms';
 import { ORDER_AUDIENCE } from '../factory/order-detail';
 import { recall, remember } from '../../shared/remember';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FactoryApi } from '../factory/factory.api';
 import { ShipmentsPanel } from '../factory/shipments-panel';
 import { DeliveryClaimsPanel } from '../factory/delivery-claims-panel';
@@ -14,6 +14,7 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
 import { SettingsStore } from '../../core/settings.store';
+import { NotificationCenter } from '../../layout/notification-center';
 import { downloadCsv } from '../../shared/csv';
 import { errorText } from '../../shared/errors';
 import { downloadBase64, downloadText } from '../../shared/files';
@@ -326,6 +327,13 @@ export class Portal {
   protected payableOf = payableOf;
 
   constructor() {
+    // staff: the pending-actions sidebar shows what the chosen distributor has to do
+    const center = inject(NotificationCenter);
+    effect(() => {
+      const id = this.dist();
+      if (id) untracked(() => center.lookAt({ distributorId: id }));
+    });
+    inject(DestroyRef).onDestroy(() => center.lookAt(null));
     // a distributor login cannot read the company settings, so its number format comes with the profile
     effect(() => {
       const p = this.profile.value();

@@ -1,4 +1,4 @@
-import { Column, Entity, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
 import { AppEntity } from '../common/app.entity';
 import { numeric } from '../common/numeric.transformer';
 import { Distributor, Product } from '../catalog/catalog.entities';
@@ -200,4 +200,51 @@ export class DistOrderPayment extends AppEntity {
 
   @Column({ type: 'varchar', length: 120, nullable: true })
   reversedBy: string | null;
+}
+
+/**
+ * Zen Foods' invoice to a distributor for one of its orders (client, 2026-12-18). The distributor may ask for it
+ * (Asked); Distribution issues it (Issued) with a date, and payment is due that many days after it (the
+ * distributor's payment terms). An order with no issued invoice still falls due from the day its goods arrived.
+ */
+@Entity('dist_order_invoices')
+@Index(['distributorId', 'orderRef'], { unique: true })
+export class DistOrderInvoice extends AppEntity {
+  /** INV-001; null while it is only asked for */
+  @Column({ type: 'varchar', length: 30, unique: true, nullable: true })
+  refNo: string | null;
+
+  @Column({ type: 'varchar', length: 10, default: 'Asked' })
+  status: 'Asked' | 'Issued';
+
+  @ManyToOne(() => Distributor, { nullable: false })
+  @JoinColumn({ name: 'distributorId' })
+  distributor: Distributor;
+
+  @Column({ type: 'uuid' })
+  distributorId: string;
+
+  /** the order: its DO- number, or the production order number of a single order */
+  @Column({ type: 'varchar', length: 30 })
+  orderRef: string;
+
+  /** the invoice date and the due date that follows from the payment terms */
+  @Column({ type: 'date', nullable: true })
+  date: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  dueDate: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  issuedBy: string | null;
+
+  /** when and by whom the distributor asked for it */
+  @Column({ type: 'date', nullable: true })
+  askedOn: string | null;
+
+  @Column({ type: 'varchar', length: 120, nullable: true })
+  askedBy: string | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  note: string | null;
 }

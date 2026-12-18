@@ -4,6 +4,8 @@ import { Tone, docDate, subLine, fmtDate, fmtMoney, fmtNumber, productLabel, qty
 import { Btn, ConfirmService, DataTable, RowAction, RowActionEvent, TableColumn, ToastService } from '../../ui';
 import { Distributor, Manufacturer, Product } from '../ops/models';
 import { AcceptOrderForm, OrderReasonForm, OrderStageForm, OrderTimeline } from './answer-forms';
+import { OrderMoney } from '../portal/portal.models';
+import { invoiceState } from '../portal/order-invoice';
 import { FactoryApi, ORDER_TONE, OrderRow, PaymentRequest, Position, ProductionOrder, groupOrders, groupTotals, orderRef, orderState } from './factory.api';
 import { PaymentRequestForm } from './request-forms';
 import { Observable } from 'rxjs';
@@ -92,6 +94,14 @@ export class OrdersPanel {
   readonly subtitle = input<string>();
   /** something changed: reload */
   readonly changed = output<void>();
+  /**
+   * Distribution > Distributor orders: the money on each distributor order. When given, the list shows Zen Foods'
+   * invoice with the day count, and its row buttons (Issue invoice, Invoice / PDF, Pro-forma) go to `bill`.
+   */
+  readonly money = input<OrderMoney[] | null>(null);
+  readonly bill = output<{ id: 'issue' | 'print'; money: OrderMoney }>();
+  private moneyMap = computed(() => new Map((this.money() ?? []).map((m) => [`${m.distributorId}|${m.orderRef}`, m])));
+  protected moneyOf = (o: OrderRow) => (o.distributorId ? this.moneyMap().get(`${o.distributorId}|${o.groupRef ?? o.refNo}`) : undefined);
   protected invoiceOpen = signal(false);
   protected invoiceFor = signal<string | null>(null);
   /** the first line of the order that left the factory and still has something to ask for */
@@ -176,6 +186,14 @@ export class OrdersPanel {
       },
       tip: () => 'Inflow: what the distributor pays for these goods (its agreed rate, else the distributor price). Outflow: what the manufacturer is paid. Margin = inflow − outflow.',
     }] : []),
+    ...(this.money() ? [{
+      id: 'bill', label: 'Invoice / days', kind: 'tag' as const,
+      value: (o: OrderRow) => { const m = this.moneyOf(o); return m ? invoiceState(m).label : '—'; },
+      tone: (o: OrderRow): Tone => { const m = this.moneyOf(o); return m ? invoiceState(m).tone : 'neutral'; },
+      sub: (o: OrderRow) => { const m = this.moneyOf(o); return m ? invoiceState(m).sub : null; },
+      sortValue: (o: OrderRow) => this.moneyOf(o)?.daysLeft ?? 9999,
+      tip: () => "Zen Foods' invoice to the distributor. Days: since the invoice date (since the goods arrived while it is not issued) of the payment terms, and what is left.",
+    }] : []),
     ...(this.mode() === 'factory' ? [{
       id: 'invoice', label: 'Invoice', kind: 'tag' as const,
       value: (o: OrderRow) => this.invoiceOf(o).label, tone: (o: OrderRow) => this.invoiceOf(o).tone,
@@ -235,6 +253,11 @@ export class OrdersPanel {
     }
     // after Ready to dispatch: ask Zen Foods to pay (the invoice), straight from the order
     if (!company && this.canAnswer() && this.invoiceLine(o)) list.push({ id: 'invoice', label: 'Payment request', tone: 'success' });
+    const m = this.moneyOf(o);
+    if (m && m.state !== 'Cancelled') {
+      if (m.receivedContainers > 0 && !m.invoiceRef) list.push({ id: 'bill-issue', label: 'Issue invoice', tone: 'success' });
+      list.push({ id: 'bill-print', label: m.invoiceRef ? 'Invoice / PDF' : m.receivedContainers > 0 ? 'Draft invoice / PDF' : 'Pro-forma / PDF' });
+    }
     list.push({ id: 'view', label: 'View order and timeline' }, { id: 'print', label: 'Voucher' });
     return list;
   };
@@ -248,6 +271,11 @@ export class OrdersPanel {
   protected async onAction(e: RowActionEvent<OrderRow>) {
     const o = e.row;
     this.current.set(o);
+    if (e.id === 'bill-issue' || e.id === 'bill-print') {
+      const m = this.moneyOf(o);
+      if (m) this.bill.emit({ id: e.id === 'bill-issue' ? 'issue' : 'print', money: m });
+      return;
+    }
     switch (e.id) {
       case 'edit':
         this.editing.set(o);

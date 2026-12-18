@@ -25,6 +25,10 @@ export class PortalApi {
   orderLedger = (ref: string, d?: string) =>
     this.api.get<{ order: OrderMoney; entries: OrderLedgerEntry[] }>(`distributor-orders/money/${encodeURIComponent(ref)}`, { distributorId: d });
   payOrder = (body: unknown) => this.api.post('distributor-orders/pay', body);
+  /** Zen Foods issues its invoice on an order (staff); the distributor asks for it */
+  issueInvoice = (ref: string, body: { distributorId: string; date?: string; note?: string }) =>
+    this.api.post<OrderMoney>(`distributor-orders/money/${encodeURIComponent(ref)}/invoice`, body);
+  askInvoice = (ref: string) => this.api.post<OrderMoney>(`distributor-orders/money/${encodeURIComponent(ref)}/ask-invoice`, {});
   reverseOrderPayment = (id: string, reason: string) => this.api.post(`distributor-orders/payments/${id}/reverse`, { reason });
   evidence = (id: string) => this.api.get<Attachment>(`portal/receipts/${id}/evidence`);
   proof = (id: string) => this.api.get<Attachment>(`portal/advices/${id}/proof`);

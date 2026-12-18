@@ -35,7 +35,7 @@ import { RequestForm } from './request-form';
 import { IntlPortal } from './intl-portal';
 import { OrderLedger, OrderPay, daysTone } from './order-money';
 import { printVoucher } from '../../shared/print';
-import { distributorOrderInvoice } from './order-invoice';
+import { daysText, distributorOrderInvoice } from './order-invoice';
 
 const STATUS_TONE: Record<string, Tone> = {
   Paid: 'success', Confirmed: 'success', Accepted: 'success', Approved: 'success', Open: 'info', 'Part paid': 'info',
@@ -241,23 +241,37 @@ export class Portal {
     },
     { id: 'balance', label: 'Balance', kind: 'money', value: (o) => o.balance, valueTone: (o) => (o.overdue ? 'danger' : null) },
     {
-      id: 'days', label: 'Days', kind: 'mono', align: 'end', value: (o) => (o.daysSince === null ? '—' : `${o.daysSince}/${o.creditDays}`),
-      sortValue: (o) => o.daysSince ?? -1, valueTone: (o) => daysTone(o),
-      sub: (o) => (o.dueDate ? (o.overdue ? `Overdue since ${fmtDate(o.dueDate)}` : `Due ${fmtDate(o.dueDate)}`) : null),
-      tip: () => 'Days since the goods arrived / days you have to pay (credit terms)',
+      id: 'days', label: 'Days', kind: 'mono', align: 'end', value: (o) => daysText(o) ?? '—',
+      sortValue: (o) => o.daysLeft ?? 9999, valueTone: (o) => daysTone(o),
+      sub: (o) => subLine(o.invoiceRef ? `Invoice ${o.invoiceRef}` : o.invoiceAsked ? 'Invoice asked' : 'No invoice yet',
+        o.dueDate ? (o.overdue ? `Overdue since ${fmtDate(o.dueDate)}` : `Due ${fmtDate(o.dueDate)}`) : null),
+      tip: () => "Days since Zen Foods' invoice (since the goods arrived while there is none) of your payment terms, and what is left",
     },
   ];
   protected moneyActions = (o: OrderMoney): RowAction[] => [
     ...(o.balance > 0.01 ? [{ id: 'pay', label: 'Pay', tone: 'success' as const }] : []),
     { id: 'details', label: 'Details' },
-    ...(o.receivedContainers > 0 ? [{ id: 'invoice', label: 'Invoice / PDF' }] : []),
+    ...(o.invoiceRef ? [{ id: 'invoice', label: 'Invoice / PDF' }] : []),
+    ...(this.canAsk(o) ? [{ id: 'ask-invoice', label: 'Ask for invoice' }] : []),
   ];
+  /** a distributor login may ask Zen Foods for the invoice on an order that arrived */
+  protected canAsk = (o: OrderMoney) => this.isDistributor() && o.receivedContainers > 0 && !o.invoiceRef && !o.invoiceAsked && o.state !== 'Cancelled';
+  protected askInvoice(o: OrderMoney) {
+    this.api.askInvoice(o.orderRef).subscribe({
+      next: () => {
+        this.toast.success(`Zen Foods was asked for the invoice on ${o.orderRef}`);
+        this.reload();
+      },
+      error: (err) => this.toast.error(errorText(err)),
+    });
+  }
   protected payingMoney = signal<OrderMoney | null>(null);
   protected payMoneyOpen = signal(false);
   protected ledgerRef = signal<string | null>(null);
   protected ledgerOpen = signal(false);
   protected onMoneyAction(e: RowActionEvent<OrderMoney>) {
     if (e.id === 'invoice') return this.printOrderInvoice(e.row);
+    if (e.id === 'ask-invoice') return this.askInvoice(e.row);
     if (e.id === 'pay') {
       this.payingMoney.set(e.row);
       this.payMoneyOpen.set(true);
@@ -274,7 +288,7 @@ export class Portal {
     this.api.orderLedger(o.orderRef, this.dist() ?? undefined).subscribe({
       next: ({ entries }) => {
         const d = this.profile.value()?.distributor;
-        printVoucher(distributorOrderInvoice(o, entries, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? 'Zen Foods'));
+        printVoucher(distributorOrderInvoice(o, entries, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? ''));
       },
       error: (err) => this.toast.error(errorText(err)),
     });
@@ -286,8 +300,44 @@ export class Portal {
   }
 
   /** View on an order row: the order panel (products, progress, deliveries) */
-  protected requestActions = (r: Grouped<PortalRequest>): RowAction[] => (r.productionOrder?.id ? [{ id: 'view', label: 'View' }] : []);
+  /** the money on each order, by its order number (DO- of a combined order, else the production order number) */
+  private moneyByRef = computed(() => new Map((this.orderMoney.value() ?? []).map((m) => [m.orderRef, m])));
+  protected moneyOfReq = (r: Grouped<PortalRequest>) => this.moneyByRef().get(r.groupRef ?? r.productionOrder?.refNo ?? '');
+  /** production orders with goods on the way to the distributor (a delivery to confirm) */
+  private onTheWay = computed(() => new Set((this.deliveries.value() ?? []).filter((s) => s.status === 'In transit').map((s) => s.orderId)));
+  private arriving = (r: Grouped<PortalRequest>) => r.group.some((x) => !!x.productionOrder && this.onTheWay().has(x.productionOrder.id));
+  /** what the order needs next (client, 2026-12-18: recent orders show what needs attention) */
+  protected nextStep(r: Grouped<PortalRequest>): { label: string; tone: Tone; sub: string | null } {
+    if (this.arriving(r)) return { label: 'Confirm delivery', tone: 'warning', sub: 'Goods on the way' };
+    const m = this.moneyOfReq(r);
+    if (!m || m.receivedContainers <= 0 || m.state === 'Cancelled') return { label: '—', tone: 'neutral', sub: null };
+    if (m.balance <= 0.01) return { label: 'Paid', tone: 'success', sub: m.invoiceRef };
+    if (m.overdue) return { label: 'Overdue: pay', tone: 'danger', sub: subLine(m.invoiceRef, daysText(m)) };
+    if (!m.invoiceRef) return { label: m.invoiceAsked ? 'Invoice asked' : 'Invoice awaited', tone: 'info', sub: daysText(m) };
+    return { label: 'Pay', tone: 'warning', sub: subLine(m.invoiceRef, daysText(m)) };
+  }
+  protected requestActions = (r: Grouped<PortalRequest>): RowAction[] => {
+    const list: RowAction[] = [];
+    const m = this.moneyOfReq(r);
+    if (this.arriving(r)) list.push({ id: 'receive', label: 'Confirm delivery', tone: 'success' });
+    if (m && m.receivedContainers > 0 && m.state !== 'Cancelled') {
+      if (m.balance > 0.01) list.push({ id: 'pay', label: 'Pay', tone: 'success' });
+      if (m.invoiceRef) list.push({ id: 'invoice', label: 'Invoice / PDF' });
+      else if (this.canAsk(m)) list.push({ id: 'ask-invoice', label: 'Ask for invoice' });
+    }
+    if (r.productionOrder?.id) list.push({ id: 'view', label: 'View' });
+    return list;
+  };
   protected onRequestRowAction(e: RowActionEvent<Grouped<PortalRequest>>) {
+    const m = this.moneyOfReq(e.row);
+    if (e.id === 'receive') return this.tab.set('stock');
+    if (m && e.id === 'pay') {
+      this.payingMoney.set(m);
+      this.payMoneyOpen.set(true);
+      return;
+    }
+    if (m && e.id === 'invoice') return this.printOrderInvoice(m);
+    if (m && e.id === 'ask-invoice') return this.askInvoice(m);
     const o = e.row.productionOrder;
     if (e.id === 'view' && o?.id) {
       this.viewingOrder.set({ id: o.id, refNo: e.row.groupRef ?? o.refNo });
@@ -415,6 +465,10 @@ export class Portal {
     },
     { id: 'wanted', label: 'Wanted by', kind: 'date', value: (r) => r.requestedDate, priority: 3 },
     { id: 'status', label: 'Status', kind: 'tag', value: (r) => orderState(r).label, tone: (r) => orderState(r).tone, sub: (r) => groupLine(r) },
+    {
+      id: 'next', label: 'Next step / days', kind: 'tag', value: (r) => this.nextStep(r).label, tone: (r) => this.nextStep(r).tone, sub: (r) => this.nextStep(r).sub,
+      tip: () => "What the order needs next. Days: since Zen Foods' invoice (since the goods arrived while there is none) of your payment terms, and what is left.",
+    },
   ];
 
   protected cargoColumns: TableColumn<PortalOrder>[] = [

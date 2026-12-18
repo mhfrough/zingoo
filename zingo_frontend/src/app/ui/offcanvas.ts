@@ -15,7 +15,8 @@ import { tokenMs } from './motion';
 let nextOffcanvasId = 0;
 
 /**
- * Right-hand panel for forms: slides in and out, traps focus, Esc and a click on the backdrop close it, the footer
+ * Right-hand panel for forms: slides in and out, traps focus, Esc and the close button close it (a click outside does
+ * not: client, 2026-12-18, a stray click lost the form), the footer
  * stays at the bottom while the body scrolls (with scroll-edge shadows).
  *
  *   <app-offcanvas [(open)]="show" title="New production batch" subtitle="B-1005" size="lg" [dirty]="form.dirty">
@@ -27,7 +28,7 @@ let nextOffcanvasId = 0;
  *   </app-offcanvas>
  *
  * Sizes: md = 32rem, lg = 50dvw (at least 36rem), xl = 70dvw; under 820px every size is full width.
- * While `dirty` is true, every way a person can close the panel (Esc, backdrop, the close button, Cancel buttons that
+ * While `dirty` is true, every way a person can close the panel (Esc, the close button, Cancel buttons that
  * call `requestClose()`) first asks "Discard changes?" through ConfirmService and only closes on Discard.
  * Setting `open` to false from code (after a successful save) closes without asking.
  */
@@ -46,7 +47,6 @@ let nextOffcanvasId = 0;
       [attr.aria-labelledby]="titleId"
       (cancel)="onCancel($event)"
       (close)="open.set(false)"
-      (click)="onBackdrop($event)"
     >
       <div class="offcanvas__panel">
         <header class="offcanvas__head">
@@ -167,10 +167,6 @@ export class Offcanvas {
   protected onCancel(event: Event) {
     event.preventDefault(); // Esc: go through requestClose (discard check + animated exit)
     void this.requestClose();
-  }
-
-  protected onBackdrop(event: MouseEvent) {
-    if (event.target === this.dlg().nativeElement) void this.requestClose();
   }
 }
 

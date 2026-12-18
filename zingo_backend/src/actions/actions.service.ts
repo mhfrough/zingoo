@@ -303,9 +303,23 @@ export class ActionsService {
     };
     const portalDesk = link(['portal', LINK.desk]);
     const orders = link(['manufacturing', LINK.manufacturing('orders')]);
+    // distributor orders whose goods arrived and that Zen Foods has not invoiced yet (first the ones the distributor asked for)
+    const toInvoice = await q(`SELECT COALESCE(o."groupRef", o."refNo") AS ref, d.name AS party, MIN(s."receivedDate")::text AS since,
+            bool_or(i.status = 'Asked') AS asked, MIN(i."askedOn")::text AS "askedOn"
+       FROM production_orders o
+       JOIN production_shipments s ON s."orderId" = o.id AND s.status = 'Received' AND s."receivedContainers" > 0
+       JOIN distributors d ON d.id = o."distributorId"
+       LEFT JOIN dist_order_invoices i ON i."distributorId" = o."distributorId" AND i."orderRef" = COALESCE(o."groupRef", o."refNo")
+      WHERE o."distributorId" IS NOT NULL AND o.status NOT IN ('Draft', 'Rejected', 'Cancelled') AND (i.id IS NULL OR i.status = 'Asked')
+      GROUP BY COALESCE(o."groupRef", o."refNo"), d.id`);
     const payments = link(['finance', LINK.finance], ['manufacturing', LINK.manufacturing('payments')]);
 
     return [
+      ...toInvoice.map((r): Draft => ({
+        kind: 'Invoice', refNo: r.ref, title: r.asked ? 'Invoice asked for by the distributor' : 'Goods arrived: issue the invoice', party: r.party,
+        waitingOn: ZEN, mine: desk, action: 'Issue invoice', since: r.asked ? r.askedOn : r.since,
+        link: link(['distribution', LINK.distribution('bills')]), target: null, tone: r.asked ? 'warning' : 'info',
+      })),
       ...reqs.map((r): Draft => ({
         kind: 'Stock request', refNo: r.ref, title: r.n > 1 ? `${r.n} products, ${plural(r.cartons, 'bundle')}` : `${plural(r.cartons, 'bundle')} of ${r.sku}`,
         party: r.party, waitingOn: ZEN, mine: desk, action: 'Accept or reject', since: r.since, link: portalDesk, target: r.id, tone: 'warning',
@@ -448,6 +462,10 @@ export class ActionsService {
       ...cargo.map((r): Draft => ({
         kind: 'Cargo', refNo: r.refNo, title: `${plural(r.cartons, 'bundle')} of ${r.sku} dispatched to you`, party: ZEN, ...on('receipts'), action: 'Confirm cargo',
         act: 'receive', since: r.since, link: LINK.portal('cargo'), target: r.id, tone: 'warning',
+      })),
+      ...money_.filter((o) => o.invoiceAsked).map((o): Draft => ({
+        kind: 'Invoice', refNo: o.orderRef, title: 'You asked for the invoice', party: ZEN, waitingOn: ZEN, mine: false,
+        since: o.receivedDate ?? o.date, link: LINK.portal('dashboard'), target: o.orderRef, tone: 'info',
       })),
       ...money_.filter((o) => o.receivedContainers > 0 && o.balance > 0.01).map((o): Draft => ({
         kind: 'Payment', refNo: o.orderRef, title: `${money(o.balance)} to pay`, party: ZEN, ...on('payments'), action: 'Pay', act: 'pay', since: o.receivedDate ?? o.date,

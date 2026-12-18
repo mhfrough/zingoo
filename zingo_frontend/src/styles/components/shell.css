@@ -185,8 +185,8 @@
         margin-inline-start: auto;
         padding: 0 6px;
         border-radius: var(--radius-pill);
-        background: var(--accent);
-        color: var(--on-accent);
+        background: var(--orange-500);
+        color: var(--slate-0);
         font-size: var(--text-xs);
         font-variant-numeric: tabular-nums;
         font-weight: var(--weight-semibold);
@@ -217,7 +217,13 @@
         font-weight: var(--weight-semibold);
 
         & .icon {
-          color: var(--orange-300);
+          color: var(--slate-0);
+        }
+
+        /* on the orange row the pill turns white */
+        & .nav-link__badge {
+          background: var(--slate-0);
+          color: var(--orange-600);
         }
       }
 

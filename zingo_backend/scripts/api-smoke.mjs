@@ -2197,6 +2197,37 @@ ok('but only orders for distributors, never drafts or warehouse orders', (qSales
 ok('Manufacturing staff still see every order', ((await call(T.factory, 'GET', '/production-orders')).json ?? []).length >= (qSalesList.json ?? []).length);
 ok('a distributor still cannot list production orders -> 403', (await call(T.dist, 'GET', '/production-orders')).status === 403);
 
+// ── R (2026-12-18 notes): Zen Foods issues its invoice on a distributor order; terms count from the invoice ──
+const rAll = (await call(T.sales, 'GET', '/distributor-orders/money')).json ?? [];
+ok('staff read every distributor\'s order money in one call', Array.isArray(rAll) && rAll.length > 0 && rAll.every((o) => o.distributorId), JSON.stringify(rAll).slice(0, 200));
+const rMine = (await call(T.dist, 'GET', '/distributor-orders/money')).json ?? [];
+const rOrder = rMine.find((o) => o.receivedContainers > 0 && !o.invoiceRef);
+const rOpen = rMine.find((o) => o.receivedContainers === 0 && o.state !== 'Cancelled');
+ok('a received order has no Zen Foods invoice yet and falls due from the receipt', !!rOrder && rOrder.invoiceRef === null && rOrder.invoiceAsked === false
+  && rOrder.dueDate === new Date(Date.parse(`${rOrder.receivedDate}T00:00:00Z`) + rOrder.creditDays * 86_400_000).toISOString().slice(0, 10), JSON.stringify(rOrder));
+const rRef = encodeURIComponent(rOrder?.orderRef ?? 'none');
+if (rOpen) ok('an order whose goods have not arrived cannot be asked for an invoice -> 400', (await call(T.dist, 'POST', `/distributor-orders/money/${encodeURIComponent(rOpen.orderRef)}/ask-invoice`)).status === 400);
+const rAsk = await call(T.dist, 'POST', `/distributor-orders/money/${rRef}/ask-invoice`);
+ok('the distributor asks for the invoice', rAsk.status === 201 && rAsk.json?.invoiceAsked === true, JSON.stringify(rAsk.json).slice(0, 200));
+ok('Distribution is told it was asked for', await nHas(T.sales, 'dist-invoice.asked', rOrder?.orderRef));
+const rPend = async (t) => ((await call(t, 'GET', '/notifications/pending')).json?.items ?? []).find((i) => i.kind === 'Invoice' && i.refNo === rOrder?.orderRef);
+ok('it waits on Distribution as Issue invoice, linked to Invoices to distributors', (await rPend(T.sales))?.mine === true && /tab=bills/.test((await rPend(T.sales))?.link ?? ''));
+ok('staff cannot ask for an invoice -> 403', (await call(T.sales, 'POST', `/distributor-orders/money/${rRef}/ask-invoice`)).status === 403);
+ok('a distributor cannot issue an invoice -> 403', (await call(T.dist, 'POST', `/distributor-orders/money/${rRef}/invoice`, { distributorId: rOrder?.distributorId })).status === 403);
+ok('an invoice dated in the future -> 400', (await call(T.sales, 'POST', `/distributor-orders/money/${rRef}/invoice`, { distributorId: rOrder?.distributorId, date: '2099-01-01' })).status === 400);
+if (rOpen) ok('an order whose goods have not arrived cannot be invoiced -> 400', (await call(T.sales, 'POST', `/distributor-orders/money/${encodeURIComponent(rOpen.orderRef)}/invoice`, { distributorId: rOpen.distributorId })).status === 400);
+const rDay = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+const rIssue = await call(T.sales, 'POST', `/distributor-orders/money/${rRef}/invoice`, { distributorId: rOrder?.distributorId, date: rDay });
+const rDue = new Date(Date.parse(`${rDay}T00:00:00Z`) + (rOrder?.creditDays ?? 0) * 86_400_000).toISOString().slice(0, 10);
+ok('Distribution issues it: INV- number, due the payment-terms days after the invoice date', rIssue.status === 201 && /^INV-/.test(rIssue.json?.invoiceRef ?? '')
+  && rIssue.json?.invoiceDate === rDay && rIssue.json?.dueDate === rDue && rIssue.json?.invoiceAsked === false, JSON.stringify(rIssue.json).slice(0, 300));
+ok('days since the invoice and days left are counted', rIssue.json?.daysSince === 5 && rIssue.json?.daysLeft === (rOrder?.creditDays ?? 0) - 5, JSON.stringify([rIssue.json?.daysSince, rIssue.json?.daysLeft]));
+ok('the distributor is told about the invoice', await nHas(T.dist, 'dist-invoice.issued', rIssue.json?.invoiceRef));
+ok('the distributor sees the invoice on its order', ((await call(T.dist, 'GET', '/distributor-orders/money')).json ?? []).some((o) => o.orderRef === rOrder?.orderRef && o.invoiceRef === rIssue.json?.invoiceRef));
+ok('issuing it again -> 400', (await call(T.sales, 'POST', `/distributor-orders/money/${rRef}/invoice`, { distributorId: rOrder?.distributorId })).status === 400);
+ok('asking again once issued -> 400', (await call(T.dist, 'POST', `/distributor-orders/money/${rRef}/ask-invoice`)).status === 400);
+ok('the Issue invoice item is gone', !(await rPend(T.sales)));
+
 // ── L (2026-11-26): platform, logos, super admin, rich text, references, clearing the business data ──
 const lRoot = process.env.ROOT_EMAIL ? (await call(null, 'POST', '/auth/login', { email: process.env.ROOT_EMAIL, password: process.env.ROOT_PASSWORD })).json?.access_token : null;
 if (lRoot) {

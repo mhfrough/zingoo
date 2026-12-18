@@ -291,7 +291,8 @@ export function pageList(current: number, total: number): (number | '…')[] {
                           @if (img) { <img [src]="img" alt="" loading="lazy" /> } @else { {{ initialOf(c, row) }} }
                         </span>
                       }
-                      @if (c.kind === 'tag') {
+                      <!-- a tag with nothing to say ('—') is plain text, not an empty pill -->
+                      @if (c.kind === 'tag' && text(c, row) !== '—') {
                         <app-tag [tone]="c.tone ? c.tone(row) : 'neutral'">{{ text(c, row) }}</app-tag>
                       } @else {
                         <div class="cell__main" [class.mono]="c.kind === 'mono'" [class.cell__title]="c.kind === 'title'" [class.cell__code]="isCode(text(c, row))"

@@ -10,6 +10,10 @@ import { InvoicesPanel } from '../factory/invoices-panel';
 import { TrailPanel } from '../factory/trail-panel';
 import { OrdersPanel } from '../factory/orders-panel';
 import { DistributorBillsPanel } from './distributor-bills-panel';
+import { IssueInvoiceForm } from './issue-invoice-form';
+import { PortalApi } from '../portal/portal.api';
+import { OrderMoney } from '../portal/portal.models';
+import { openDistOrderInvoice } from '../portal/order-invoice';
 import { SettingsStore } from '../../core/settings.store';
 import { errorText } from '../../shared/errors';
 import { docDate, Tone, fmtAmount, fmtDate, fmtMoney, fmtNumber } from '../../shared/format';
@@ -33,7 +37,7 @@ interface DistributorRow {
 @Component({
   selector: 'app-distribution',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, OrderForm, CollectionForm, DistributorForm, CreditOverrideForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel, OrdersPanel, DistributorBillsPanel],
+  imports: [RouterLink, Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, OrderForm, CollectionForm, DistributorForm, CreditOverrideForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel, OrdersPanel, DistributorBillsPanel, IssueInvoiceForm],
   templateUrl: './distribution.html',
 })
 export class Distribution {
@@ -64,6 +68,22 @@ export class Distribution {
   protected stages = computed(() => this.store.options('ORDER_STAGE'));
   private store = inject(SettingsStore);
   protected productionOrders = rxResource({ params: () => this.tick(), stream: () => this.factory.orders() });
+  /** the money and Zen Foods' invoice on every distributor order (Distributor orders and Invoices to distributors) */
+  private portal = inject(PortalApi);
+  protected orderMoney = rxResource({ params: () => this.tick(), stream: () => this.portal.orderMoney() });
+  protected issueOpen = signal(false);
+  protected issuing = signal<OrderMoney | null>(null);
+  protected nameOf = (id?: string) => (this.distributors.value() ?? []).find((d) => d.id === id)?.name ?? '';
+  /** Issue invoice / Invoice / PDF from a row of Distributor orders */
+  protected onBill(e: { id: 'issue' | 'print'; money: OrderMoney }) {
+    if (e.id === 'issue') {
+      this.issuing.set(e.money);
+      this.issueOpen.set(true);
+      return;
+    }
+    const d = (this.distributors.value() ?? []).find((x) => x.id === e.money.distributorId);
+    openDistOrderInvoice(this.portal, this.toast, e.money, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? '');
+  }
   protected distOrders = computed(() => (this.productionOrders.hasValue() ? this.productionOrders.value() : []).filter((o) => !!o.distributorId && o.status !== 'Draft'));
   protected trail = rxResource({ params: () => this.tick(), stream: () => this.factory.trail() });
   /** Admin, Finance and Distribution verify invoices and record payments */
@@ -90,7 +110,7 @@ export class Distribution {
     const n = (id: string) => this.center.tab('distribution', id);
     return [
       { id: 'dist-orders', label: 'Distributor orders', icon: 'package', count: n('dist-orders') },
-      { id: 'bills', label: 'Invoices to distributors', icon: 'receipt' },
+      { id: 'bills', label: 'Invoices to distributors', icon: 'receipt', count: n('bills') },
       { id: 'sales', label: 'Distributor sales', icon: 'book', count: n('sales') },
       { id: 'stock', label: 'Deliveries & stock', icon: 'truck', count: n('stock') },
       { id: 'distributors', label: 'Distributors', icon: 'users' },

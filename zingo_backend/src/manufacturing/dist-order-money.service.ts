@@ -7,8 +7,8 @@ import { nextRef } from '../common/ref';
 import { PostingService } from '../ledger/posting.service';
 import { LINK, NotificationsService, TEAM } from '../notifications/notifications.service';
 import { LookupsService } from '../setup/lookups.service';
-import { DistOrderPayment } from './dist-invoices.entities';
-import { DistOrderPayDto } from './dist-invoices.dto';
+import { DistOrderInvoice, DistOrderPayment } from './dist-invoices.entities';
+import { DistOrderInvoiceDto, DistOrderPayDto } from './dist-invoices.dto';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const addDays = (iso: string, days: number) => {
@@ -23,6 +23,7 @@ export interface OrderUser { name: string; role: string; distributorId?: string 
 /** one distributor order (DO- number, or the production order number of a single order) and its money */
 export interface OrderMoney {
   orderRef: string;
+  distributorId: string;
   date: string;
   products: string[];
   containers: number;
@@ -35,12 +36,20 @@ export interface OrderMoney {
   /** order payments (advance and Pay) plus its share of payments recorded on its sales invoices */
   paid: number;
   balance: number;
-  /** the first day goods arrived, the credit days and the due date that follows */
+  /** the first day goods arrived, the credit days (payment terms) and the due date that follows */
   receivedDate: string | null;
   creditDays: number;
+  /** due = the invoice date + terms once Zen Foods issued its invoice, else the day goods arrived + terms */
   dueDate: string | null;
+  /** days since the invoice date (or since the goods arrived, while no invoice is issued) */
   daysSince: number | null;
+  /** days until the due date; negative once overdue */
+  daysLeft: number | null;
   overdue: boolean;
+  /** Zen Foods' invoice on the order (null until issued) and whether the distributor asked for it */
+  invoiceRef: string | null;
+  invoiceDate: string | null;
+  invoiceAsked: boolean;
   state: 'Acceptance pending' | 'In production' | 'Part received' | 'Received' | 'Cancelled';
 }
 
@@ -72,6 +81,12 @@ export class DistOrderMoneyService {
 
   /** every order of the distributor with its amount, payments, balance and days since the goods arrived */
   async orders(user: OrderUser, distributorId?: string | null) {
+    // staff without a distributor: every distributor's orders (Distribution > Distributor orders)
+    if (user.role !== 'Distributor' && !distributorId) {
+      const ids: { id: string }[] = await this.db.query(
+        `SELECT DISTINCT "distributorId" AS id FROM production_orders WHERE "distributorId" IS NOT NULL AND status NOT IN ('Draft', 'Rejected')`);
+      return (await Promise.all(ids.map((r) => this.ordersOf(this.db.manager, r.id)))).flat();
+    }
     const id = this.scope(user, distributorId);
     return this.ordersOf(this.db.manager, id);
   }
@@ -100,6 +115,7 @@ export class DistOrderMoneyService {
         GROUP BY o.id, p.id, r.rate
         ORDER BY o.date DESC, o."refNo" DESC`, [distributorId]);
     const { pools, diShare } = await this.money(em, distributorId);
+    const bills = new Map((await em.find(DistOrderInvoice, { where: { distributorId } })).map((b) => [b.orderRef, b]));
     const byRef = new Map<string, typeof rows>();
     for (const r of rows) byRef.set(r.ref, [...(byRef.get(r.ref) ?? []), r]);
     const out: OrderMoney[] = [];
@@ -114,16 +130,21 @@ export class DistOrderMoneyService {
       const paid = round2((pools[ref] ?? 0) + (diShare[ref] ?? 0));
       const balance = round2(Math.max(0, amount - paid));
       const creditDays = Number(d.paymentDays ?? 30);
-      const dueDate = receivedDate ? addDays(receivedDate, creditDays) : null;
+      const bill = bills.get(ref);
+      const invoiceDate = bill?.status === 'Issued' ? bill.date : null;
+      const from = invoiceDate ?? receivedDate;
+      const dueDate = invoiceDate ? (bill!.dueDate ?? addDays(invoiceDate, creditDays)) : receivedDate ? addDays(receivedDate, creditDays) : null;
       const state: OrderMoney['state'] = !live.length ? 'Cancelled'
         : receivedContainers >= containers && containers > 0 ? 'Received'
           : receivedContainers > 0 ? 'Part received'
             : live.every((l) => l.status === 'Sent') ? 'Acceptance pending' : 'In production';
       out.push({
-        orderRef: ref, date: lines.map((l) => l.date).sort()[0], products: [...new Set(lines.map((l) => `${l.name} · ${l.sku}`))],
+        orderRef: ref, distributorId, date: lines.map((l) => l.date).sort()[0], products: [...new Set(lines.map((l) => `${l.name} · ${l.sku}`))],
         containers, receivedContainers, orderedValue, receivedValue, amount, paid, balance,
-        receivedDate, creditDays, dueDate, daysSince: receivedDate ? daysBetween(receivedDate, today()) : null,
+        receivedDate, creditDays, dueDate, daysSince: from ? daysBetween(from, today()) : null,
+        daysLeft: dueDate ? daysBetween(today(), dueDate) : null,
         overdue: balance > 0.01 && !!dueDate && dueDate < today(), state,
+        invoiceRef: invoiceDate ? bill!.refNo : null, invoiceDate, invoiceAsked: bill?.status === 'Asked',
       });
     }
     return out;
@@ -172,6 +193,52 @@ export class DistOrderMoneyService {
       if (room <= 0.001) throw new BadRequestException(`${dto.orderRef} is paid in full.`);
       if (dto.amount > room + 0.001) throw new BadRequestException(`Enter at most PKR ${room.toLocaleString('en-US')}, what is still open on ${dto.orderRef}.`);
       return this.record(em, user, id, { ...dto, kind: 'Payment' });
+    });
+  }
+
+  // ───────────── Zen Foods' invoice on an order ─────────────
+
+  /** Distribution issues the invoice: dated (today by default), due the payment-terms days later; the distributor is told */
+  async issueInvoice(user: OrderUser, orderRef: string, dto: DistOrderInvoiceDto) {
+    return this.db.transaction(async (em) => {
+      const id = this.scope(user, dto.distributorId);
+      const order = (await this.ordersOf(em, id)).find((o) => o.orderRef === orderRef);
+      if (!order || order.state === 'Cancelled') throw new NotFoundException('Order not found');
+      if (order.receivedContainers <= 0) throw new BadRequestException(`No goods of ${orderRef} have arrived yet. Print the pro-forma instead.`);
+      if (order.invoiceRef) throw new BadRequestException(`${orderRef} was already invoiced as ${order.invoiceRef}.`);
+      const date = dto.date ?? today();
+      if (date > today()) throw new BadRequestException('The invoice date cannot be in the future.');
+      const row = (await em.findOne(DistOrderInvoice, { where: { distributorId: id, orderRef } })) ?? em.create(DistOrderInvoice, { distributorId: id, orderRef });
+      Object.assign(row, {
+        status: 'Issued', refNo: await nextRef(em, DistOrderInvoice, 'INV', 3), date, dueDate: addDays(date, order.creditDays),
+        issuedBy: user.name, note: dto.note?.trim() || null,
+      });
+      await em.save(row);
+      await this.notes.send(em, user,
+        { to: { distributorId: id }, kind: 'dist-invoice.issued', tone: 'info', refNo: row.refNo!, link: LINK.portal('dashboard'),
+          title: `Invoice ${row.refNo} for order ${orderRef}`,
+          body: `PKR ${order.amount.toLocaleString('en-US')} · due ${row.dueDate} (${order.creditDays} days after the invoice)` },
+      );
+      return (await this.ordersOf(em, id)).find((o) => o.orderRef === orderRef);
+    });
+  }
+
+  /** the distributor asks Zen Foods for its invoice on an order that arrived; the desk is told */
+  async askInvoice(user: OrderUser, orderRef: string) {
+    return this.db.transaction(async (em) => {
+      const id = this.scope(user, null);
+      const order = (await this.ordersOf(em, id)).find((o) => o.orderRef === orderRef);
+      if (!order || order.state === 'Cancelled') throw new NotFoundException('Order not found');
+      if (order.receivedContainers <= 0) throw new BadRequestException('The invoice follows once goods of this order arrive.');
+      if (order.invoiceRef) throw new BadRequestException(`Invoice ${order.invoiceRef} was already issued. Open it from the order.`);
+      if (order.invoiceAsked) return order;
+      const d = await em.findOneOrFail(Distributor, { where: { id } });
+      await em.save(em.create(DistOrderInvoice, { distributorId: id, orderRef, status: 'Asked', askedOn: today(), askedBy: user.name }));
+      await this.notes.send(em, user,
+        { to: { staff: TEAM.desk }, kind: 'dist-invoice.asked', tone: 'warning', refNo: orderRef, link: LINK.distribution('bills'),
+          title: `${d.name} asks for the invoice on ${orderRef}`, body: `PKR ${order.amount.toLocaleString('en-US')} received goods. Issue it from Invoices to distributors.` },
+      );
+      return (await this.ordersOf(em, id)).find((o) => o.orderRef === orderRef);
     });
   }
 

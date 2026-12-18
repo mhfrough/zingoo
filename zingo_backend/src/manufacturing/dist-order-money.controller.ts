@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Request } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Permit, Read, Roles } from '../auth/roles.decorator';
-import { DistOrderPayDto } from './dist-invoices.dto';
+import { DistOrderInvoiceDto, DistOrderPayDto } from './dist-invoices.dto';
 import { DistOrderMoneyService } from './dist-order-money.service';
 import { ReasonDto } from './production-orders.dto';
 
@@ -28,6 +28,21 @@ export class DistOrderMoneyController {
   @ApiOperation({ summary: 'One order: each payment with the balance after it' })
   ledger(@Request() req: any, @Param('orderRef') orderRef: string, @Query('distributorId') distributorId?: string) {
     return this.service.ledger(req.user, orderRef, distributorId || null);
+  }
+
+  @Post('money/:orderRef/invoice')
+  @Roles('Admin', 'Distribution', 'Finance')
+  @ApiOperation({ summary: "Issue Zen Foods' invoice on a distributor order: payment falls due the payment-terms days after it" })
+  issue(@Request() req: any, @Param('orderRef') orderRef: string, @Body() dto: DistOrderInvoiceDto) {
+    return this.service.issueInvoice(req.user, orderRef, dto);
+  }
+
+  @Post('money/:orderRef/ask-invoice')
+  @Roles('Distributor')
+  @Permit('payments')
+  @ApiOperation({ summary: 'The distributor asks Zen Foods for the invoice on an order that arrived' })
+  ask(@Request() req: any, @Param('orderRef') orderRef: string) {
+    return this.service.askInvoice(req.user, orderRef);
   }
 
   @Post('pay')

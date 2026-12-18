@@ -218,6 +218,7 @@ export interface Attachment {
 /** one distributor order (DO- number) and its money: amount owed, paid, balance, days since the goods arrived */
 export interface OrderMoney {
   orderRef: string;
+  distributorId: string;
   date: string;
   products: string[];
   containers: number;
@@ -230,9 +231,15 @@ export interface OrderMoney {
   receivedDate: string | null;
   creditDays: number;
   dueDate: string | null;
+  /** days since the invoice date (since the goods arrived while no invoice is issued) and days until due */
   daysSince: number | null;
+  daysLeft: number | null;
   overdue: boolean;
   state: 'Acceptance pending' | 'In production' | 'Part received' | 'Received' | 'Cancelled';
+  /** Zen Foods' invoice on the order (null until issued); due = invoice date + payment terms */
+  invoiceRef: string | null;
+  invoiceDate: string | null;
+  invoiceAsked: boolean;
 }
 
 /** one payment on an order, with the balance after it */

@@ -42,3 +42,11 @@ export class DistInvoicePayDto {
   /** an uploaded proof of the payment (bank slip, transfer screenshot) */
   @IsOptional() @IsUUID() proofId?: string;
 }
+
+/** Zen Foods issues its invoice on a distributor order: payment is due the payment-terms days after its date */
+export class DistOrderInvoiceDto {
+  @IsUUID() distributorId: string;
+  /** the invoice date; today when left out */
+  @IsOptional() @IsDateString() date?: string;
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}

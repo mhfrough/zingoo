@@ -34,8 +34,8 @@ import { ReceiptForm } from './receipt-form';
 import { RequestForm } from './request-form';
 import { IntlPortal } from './intl-portal';
 import { OrderLedger, OrderPay, daysTone } from './order-money';
-import { issuerLines, printVoucher } from '../../shared/print';
-import { invoiceStamp } from '../factory/vouchers';
+import { printVoucher } from '../../shared/print';
+import { distributorOrderInvoice } from './order-invoice';
 
 const STATUS_TONE: Record<string, Tone> = {
   Paid: 'success', Confirmed: 'success', Accepted: 'success', Approved: 'success', Open: 'info', 'Part paid': 'info',
@@ -56,8 +56,8 @@ const orderState = (r: PortalRequest): { label: string; tone: Tone } => {
     case 'Sent': return { label: 'Acceptance pending', tone: 'warning' };
     case 'Accepted': {
       const all = o.containers ?? 0;
-      if (all && (o.received ?? 0) >= all) return { label: 'Received', tone: 'success' };
-      if (o.received) return { label: `Part received ${o.received}/${all}`, tone: 'info' };
+      if (all && (o.received ?? 0) >= all) return { label: 'Delivered', tone: 'success' };
+      if (o.received) return { label: `Part delivered ${o.received}/${all}`, tone: 'info' };
       if (o.shipped) return { label: 'On the way', tone: 'warning' };
       if (o.stage && /ready/i.test(o.stage)) return { label: readyWord, tone: 'success' };
       return { label: o.stage ?? 'In production', tone: 'info' };
@@ -230,7 +230,7 @@ export class Portal {
   protected moneyColumns: TableColumn<OrderMoney>[] = [
     { id: 'order', label: 'Order', kind: 'title', value: (o) => o.orderRef, sub: (o) => o.products.join(', ') },
     {
-      id: 'status', label: 'Status', kind: 'tag', value: (o) => o.state, tone: (o): Tone => (o.state === 'Received' ? 'success' : 'info'),
+      id: 'status', label: 'Status', kind: 'tag', value: (o) => o.state.replace('Part received', 'Part delivered').replace(/^Received$/, 'Delivered'), tone: (o): Tone => (o.state === 'Received' ? 'success' : 'info'),
       sub: (o) => (o.receivedDate ? `Received ${fmtDate(o.receivedDate)}` : null),
     },
     { id: 'amount', label: 'Amount', kind: 'money', value: (o) => o.amount },
@@ -273,32 +273,8 @@ export class Portal {
   private printOrderInvoice(o: OrderMoney) {
     this.api.orderLedger(o.orderRef, this.dist() ?? undefined).subscribe({
       next: ({ entries }) => {
-        const pays = entries.filter((x) => x.status === 'Active' && x.amount > 0);
-        const credit = Math.max(0, Math.round((o.receivedValue - o.amount) * 100) / 100);
         const d = this.profile.value()?.distributor;
-        printVoucher({
-          title: 'Invoice', ref: o.orderRef, facts: [],
-          table: {
-            head: ['Products', 'Ordered', 'Received', 'Amount (PKR)'],
-            rows: [[o.products.join(', '), `${fmtNumber(o.containers)} containers`, `${fmtNumber(o.receivedContainers)} containers`, fmtAmount2(o.receivedValue)]],
-          },
-          note: `Goods received${o.receivedDate ? ` on ${fmtDate(o.receivedDate)}` : ''}, at the agreed distributor price. Payment is due ${o.creditDays ? `${o.creditDays} days after receipt` : 'on receipt'}.`,
-          signatures: ['Issued by (Zen Foods)', 'Received by (distributor)'],
-          invoice: {
-            from: { name: this.store.settings()?.companyName ?? 'Zen Foods', lines: issuerLines() },
-            to: { name: d?.name ?? 'Distributor', lines: [d?.region ?? ''] },
-            meta: [['Date Issue', o.receivedDate ? fmtDate(o.receivedDate) : fmtDate(o.date)], ['Due Date', o.dueDate ? fmtDate(o.dueDate) : 'On receipt'], ['Order date', fmtDate(o.date)], ['Order', o.orderRef]],
-            totals: [
-              { label: 'Goods received', value: fmtMoney(o.receivedValue) },
-              ...(credit > 0.009 ? [{ label: 'Less damage credit', value: '− ' + fmtMoney(credit) }] : []),
-              { label: 'Invoice total', value: fmtMoney(o.amount), strong: true },
-            ],
-            paid: fmtMoney(o.paid),
-            balance: fmtMoney(Math.max(0, o.balance)),
-            status: invoiceStamp(o.amount, o.paid, o.dueDate, true),
-            payments: { head: ['Payment', 'Date', 'Kind', 'Method', 'Amount (PKR)'], rows: pays.map((x) => [x.refNo, fmtDate(x.date), x.kind, x.method, fmtAmount2(x.amount)]) },
-          },
-        });
+        printVoucher(distributorOrderInvoice(o, entries, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? 'Zen Foods'));
       },
       error: (err) => this.toast.error(errorText(err)),
     });
@@ -327,8 +303,12 @@ export class Portal {
   protected payableOf = payableOf;
 
   constructor() {
+    // someone else changed something here (the bell's read saw it): read the lists again
+    effect(() => {
+      if (this.center.changes()) untracked(() => this.reload());
+    });
     // staff: the pending-actions sidebar shows what the chosen distributor has to do
-    const center = inject(NotificationCenter);
+    const center = this.center;
     effect(() => {
       const id = this.dist();
       if (id) untracked(() => center.lookAt({ distributorId: id }));
@@ -344,18 +324,26 @@ export class Portal {
 
   /** an international distributor's own login: its export account in the portal */
   protected international = computed(() => this.isDistributor() && !!this.profile.value() && (this.profile.value()?.distributor as { market?: string } | undefined)?.market !== 'Local');
-  protected tabs = computed<TabItem[]>(() => [
-    ...(this.international() ? [{ id: 'intl', label: 'Export account', icon: 'container' as const }] : []),
-    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-    { id: 'orders', label: 'My orders', icon: 'package' },
-    { id: 'stock', label: 'Deliveries & stock', icon: 'boxes' },
-    { id: 'cargo', label: 'Cargo & damage', icon: 'truck' },
-    { id: 'payments', label: 'Payments & credit', icon: 'banknote' },
-    { id: 'rates', label: 'Agreed SKU rates', icon: 'scale' },
-    { id: 'statement', label: 'Statement & vouchers', icon: 'file' },
-    ...(this.canManage() ? [{ id: 'desk', label: 'Zingo approval desk', icon: 'shield-check' as const }] : []),
-  ]);
-  /** the Dashboard counts (the tabs carry none): what waits for the distributor, or for Zen Foods staff here */
+  private center = inject(NotificationCenter);
+  /**
+   * A tab's number is what waits there (from the server, read with the bell): the distributor's own, or for staff
+   * the chosen distributor's, with the staff's own number on the approval desk.
+   */
+  protected tabs = computed<TabItem[]>(() => {
+    const n = (id: string) => this.center.portalTab('portal', id, this.isDistributor(), ['desk']);
+    return [
+      ...(this.international() ? [{ id: 'intl', label: 'Export account', icon: 'container' as const, count: n('intl') }] : []),
+      { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', count: n('dashboard') },
+      { id: 'orders', label: 'My orders', icon: 'package', count: n('orders') },
+      { id: 'stock', label: 'Deliveries & stock', icon: 'boxes', count: n('stock') },
+      { id: 'cargo', label: 'Cargo & damage', icon: 'truck', count: n('cargo') },
+      { id: 'payments', label: 'Payments & credit', icon: 'banknote', count: n('payments') },
+      { id: 'rates', label: 'Agreed SKU rates', icon: 'scale' },
+      { id: 'statement', label: 'Statement & vouchers', icon: 'file' },
+      ...(this.canManage() ? [{ id: 'desk', label: 'Zingo approval desk', icon: 'shield-check' as const, count: n('desk') }] : []),
+    ];
+  });
+  /** the Dashboard counts: what waits for the distributor, or for Zen Foods staff here */
   protected attention = computed<AttentionItem[]>(() => {
     const money = this.orderMoney.value() ?? [];
     const list: AttentionItem[] = [

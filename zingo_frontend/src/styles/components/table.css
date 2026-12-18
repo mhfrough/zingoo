@@ -377,6 +377,73 @@
     font-weight: var(--weight-bold);
   }
 
+  /* status chips above a table: each shows how many rows are at that stage and filters the table to them */
+  .status-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--card-pad) 0;
+  }
+
+  .status-chip {
+    --_bg: var(--tone-neutral-bg);
+    --_fg: var(--tone-neutral-fg);
+    --_line: var(--tone-neutral-line);
+
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: 2rem;
+    padding: 0 var(--space-2) 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-card);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      border-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+
+    &[data-tone='warning'] { --_bg: var(--tone-warning-bg); --_fg: var(--tone-warning-fg); --_line: var(--tone-warning-line); }
+    &[data-tone='info'] { --_bg: var(--tone-info-bg); --_fg: var(--tone-info-fg); --_line: var(--tone-info-line); }
+    &[data-tone='success'] { --_bg: var(--tone-success-bg); --_fg: var(--tone-success-fg); --_line: var(--tone-success-line); }
+    &[data-tone='danger'] { --_bg: var(--tone-danger-bg); --_fg: var(--tone-danger-fg); --_line: var(--tone-danger-line); }
+
+    & .status-chip__count {
+      min-inline-size: 1.375rem;
+      padding: 0 6px;
+      border-radius: var(--radius-pill);
+      background: var(--_bg);
+      color: var(--_fg);
+      font-size: var(--text-xs);
+      font-variant-numeric: tabular-nums;
+      font-weight: var(--weight-semibold);
+      line-height: 1.375rem;
+      text-align: center;
+    }
+
+    &:hover {
+      border-color: var(--_line);
+      color: var(--text);
+    }
+
+    &[aria-pressed='true'] {
+      border-color: var(--_line);
+      background: var(--_bg);
+      color: var(--_fg);
+      font-weight: var(--weight-semibold);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
   /* removable chips for the active filters */
   .dt__chips {
     display: flex;

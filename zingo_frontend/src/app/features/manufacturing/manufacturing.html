@@ -13,7 +13,7 @@
 </app-page-header>
 
 <div class="stack">
-  <app-tabs [tabs]="tabs" [(active)]="tab" ariaLabel="Manufacturing sections">
+  <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Manufacturing sections">
     <ng-template appTabPanel="dashboard">
       <div class="stack">
         <div class="grid-auto">

@@ -32,6 +32,9 @@
           <a class="nav-link" [routerLink]="'/admin/' + n.path" routerLinkActive="active" ariaCurrentWhenActive="page" [attr.title]="n.label">
             <app-icon [name]="n.icon" [size]="16" />
             <span class="nav-link__label">{{ n.label }}</span>
+            @if (navBadge(n); as b) {
+              <span class="nav-link__badge" [attr.aria-label]="b + ' waiting'">{{ b > 99 ? '99+' : b }}</span>
+            }
           </a>
         }
       }

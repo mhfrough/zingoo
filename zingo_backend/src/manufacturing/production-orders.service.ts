@@ -5,6 +5,7 @@ import { Distributor, Manufacturer, Product, makerTotal } from '../catalog/catal
 import { round2 } from '../common/numeric.transformer';
 import { claimRef, nextRef } from '../common/ref';
 import { Role } from '../common/enums';
+import { ROLE_PAGES } from '../auth/access';
 import { Lookup } from '../setup/setup.entities';
 import { SettingsService } from '../setup/setup.service';
 import { LINK, Note, NotificationsService, TEAM, plural } from '../notifications/notifications.service';
@@ -71,6 +72,12 @@ export class ProductionOrdersService {
       .orderBy('o.date', 'DESC').addOrderBy('o.refNo', 'DESC').addOrderBy('e.createdAt', 'ASC');
     if (scope) qb.andWhere('o.manufacturerId = :scope', { scope });
     if (this.isManufacturer(user)) qb.andWhere(`o.status <> 'Draft'`);
+    // staff who only work the distribution side (Distribution > Distributor orders) see the orders placed for
+    // distributors once they went to the manufacturer: no warehouse orders, no drafts
+    const pages = ROLE_PAGES[user.role as Role] ?? [];
+    if (!this.isManufacturer(user) && !pages.includes('manufacturing') && !pages.includes('factory')) {
+      qb.andWhere(`o."distributorId" IS NOT NULL AND o.status <> 'Draft'`);
+    }
     const moved = await this.movedMap(this.db.manager);
     const rows = await qb.getMany();
     // staff also see what the distributor pays for the goods (inflow) against the manufacturer's price (outflow)
@@ -253,14 +260,15 @@ export class ProductionOrdersService {
   }
 
   /** places an order inside the caller's transaction (also used when a distributor's stock request is accepted) */
-  async createIn(em: EntityManager, user: OrderUser, dto: CreateProductionOrderDto, origin: string | null = null, groupRef: string | null = null) {
+  /** `staffTold`: the caller tells Zen Foods staff itself (a distributor order sent straight on: one notice, not two) */
+  async createIn(em: EntityManager, user: OrderUser, dto: CreateProductionOrderDto, origin: string | null = null, groupRef: string | null = null, staffTold = false) {
     const fields = await this.resolve(em, dto, null);
     const s = await this.settings.get(em);
     const auto = () => nextRef(em, ProductionOrder, s.docPrefixes['production'] ?? 'MO', 3, 1);
     const refNo = dto.refNo?.trim() ? await claimRef(em, 'production', dto.refNo, null, { prefixes: s.docPrefixes, make: auto }) : await auto();
     const o = await em.save(em.create(ProductionOrder, { ...fields, refNo, groupRef, status: 'Draft' }));
     await this.event(em, o.id, user, 'Created', origin);
-    if (dto.send) await this.markSent(em, o, user);
+    if (dto.send) await this.markSent(em, o, user, !staffTold);
     return o;
   }
 
@@ -442,7 +450,7 @@ export class ProductionOrdersService {
     return o;
   }
 
-  private async markSent(em: EntityManager, order: ProductionOrder, user: OrderUser) {
+  private async markSent(em: EntityManager, order: ProductionOrder, user: OrderUser, tellStaff = true) {
     order.status = 'Sent';
     await em.save(order);
     await this.event(em, order.id, user, 'Sent to manufacturer', null);
@@ -450,8 +458,8 @@ export class ProductionOrdersService {
     await this.notes.send(em, user,
       { to: { manufacturerId: o.manufacturerId }, kind: 'order.sent', tone: 'warning', refNo: o.refNo, link: LINK.factory,
         title: `New order ${o.refNo} from Zen Foods`, body: `${this.what(o)}. Accept or reject it.` },
-      { to: { staff: TEAM.manufacturing }, kind: 'order.sent', refNo: o.refNo, link: LINK.manufacturing('orders'),
-        title: `Order ${o.refNo} sent to ${o.manufacturer?.name ?? 'the manufacturer'}`, body: `By ${user.name} · ${this.what(o)}` },
+      ...(tellStaff ? [{ to: { staff: TEAM.manufacturing }, kind: 'order.sent', refNo: o.refNo, link: LINK.manufacturing('orders'),
+        title: `Order ${o.refNo} sent to ${o.manufacturer?.name ?? 'the manufacturer'}`, body: `By ${user.name} · ${this.what(o)}` }] : []),
     );
   }
 

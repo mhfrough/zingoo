@@ -54,7 +54,7 @@ import { ORDER_AUDIENCE } from './order-detail';
           [value]="picked() ?? profile.value()?.manufacturer?.id" (valueChange)="pickManufacturer($event)" />
       }
 
-      <app-tabs [tabs]="tabs" [(active)]="tab" ariaLabel="Manufacturer portal sections">
+      <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Manufacturer portal sections">
         <ng-template appTabPanel="dashboard">
           <div class="stack">
             <div class="grid-auto">
@@ -153,8 +153,12 @@ export class Factory {
     (this.manufacturers.value() ?? []).map((m) => ({ value: m.id, label: m.name, sub: m.poc || m.contact || undefined })));
 
   constructor() {
+    // someone else changed something here (the bell's read saw it): read the lists again
+    effect(() => {
+      if (this.center.changes()) untracked(() => this.reload());
+    });
     // staff: the pending-actions sidebar shows what the chosen manufacturer has to do
-    const center = inject(NotificationCenter);
+    const center = this.center;
     effect(() => {
       const id = this.profile.value()?.manufacturer?.id;
       if (id && !this.isManufacturer()) untracked(() => center.lookAt({ manufacturerId: id }));
@@ -173,16 +177,20 @@ export class Factory {
   /** invoices (payment requests) sent to Zen Foods, rejected ones left out */
   protected invoices = computed(() => (this.requests.value() ?? []).filter((r) => r.status !== 'Rejected'));
   protected invoicedAmount = computed(() => this.invoices().reduce((n, r) => n + Number(r.amount), 0));
-  /** the sections (counts live on the Dashboard, not on the tabs) */
+  private center = inject(NotificationCenter);
+  /** the sections; a tab's number is what waits there (the manufacturer's own, or for staff the chosen one's) */
   protected tab = signal('dashboard');
-  protected tabs: TabItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-    { id: 'orders', label: 'Orders', icon: 'package' },
-    { id: 'payments', label: 'Invoices & payments', icon: 'banknote' },
-    { id: 'deliveries', label: 'Deliveries', icon: 'truck' },
-    { id: 'claims', label: 'Faulty goods claims', icon: 'alert' },
-    { id: 'statement', label: 'Statement', icon: 'file' },
-  ];
+  protected tabs = computed<TabItem[]>(() => {
+    const n = (id: string) => this.center.portalTab('factory', id, this.isManufacturer());
+    return [
+      { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+      { id: 'orders', label: 'Orders', icon: 'package', count: n('orders') },
+      { id: 'payments', label: 'Invoices & payments', icon: 'banknote', count: n('payments') },
+      { id: 'deliveries', label: 'Deliveries', icon: 'truck', count: n('deliveries') },
+      { id: 'claims', label: 'Faulty goods claims', icon: 'alert', count: n('claims') },
+      { id: 'statement', label: 'Statement', icon: 'file' },
+    ];
+  });
   /** what waits for the manufacturer, and the tab where it is done */
   protected attention = computed<AttentionItem[]>(() => {
     const orders = this.visibleOrders();

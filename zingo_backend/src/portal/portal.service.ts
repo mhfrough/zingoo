@@ -49,6 +49,9 @@ async function nextGroupRef(em: EntityManager, prefix: string): Promise<string> 
   return `${prefix}-${String(rows[0]?.n ? Number(rows[0].n) + 1 : 1).padStart(3, '0')}`;
 }
 
+/** a distributor order sent straight to the manufacturer: one notice for the desk and Manufacturing together */
+const DIRECT_ORDER_STAFF = [...TEAM.desk, ...TEAM.manufacturing];
+
 @Injectable()
 export class PortalService {
   constructor(
@@ -434,7 +437,7 @@ export class PortalService {
         // the advance is money in at once: an order payment, set against the order's sales invoices later
         await this.orderMoney.recordAdvance(em, user, distributorId, groupRef ?? filed[0].refNo, advance);
       }
-      if (direct && multi) await this.orderSentNotes(em, user, groupRef!, sent);
+      if (direct && multi) await this.orderSentNotes(em, user, groupRef!, sent, true);
       if (!direct) {
         // one notice for the whole order, not one per line
         const who = await this.distName(em, distributorId);
@@ -451,8 +454,11 @@ export class PortalService {
     });
   }
 
-  /** a combined order went to its manufacturers: one notice per manufacturer to the distributor and to Zen Foods */
-  private async orderSentNotes(em: EntityManager, user: PortalUser, groupRef: string, sent: { request: PortalRequest; order: ProductionOrder; what: string }[]) {
+  /**
+   * A combined order went to its manufacturers: one notice per manufacturer to the distributor and to Zen Foods.
+   * `direct`: the distributor's order went straight on (no approval), so this one notice also tells Manufacturing.
+   */
+  private async orderSentNotes(em: EntityManager, user: PortalUser, groupRef: string, sent: { request: PortalRequest; order: ProductionOrder; what: string }[], direct = false) {
     const byMaker = new Map<string, typeof sent>();
     for (const x of sent) byMaker.set(x.order.manufacturerId, [...(byMaker.get(x.order.manufacturerId) ?? []), x]);
     for (const list of byMaker.values()) {
@@ -463,8 +469,9 @@ export class PortalService {
       await this.notes.send(em, user,
         { to: { distributorId: dist.id }, kind: 'request.sent', tone: 'success', refNo: groupRef, link: LINK.portal('stock'),
           title: `Order ${groupRef} sent to ${maker}`, body: `${what}. You will be told when it is accepted, ready and dispatched.` },
-        { to: { staff: TEAM.desk }, kind: 'request.sent', refNo: groupRef, link: LINK.manufacturing('orders'),
-          title: `${dist.name} ordered ${what} from ${maker}`, body: `${groupRef} became ${refs}. No approval needed (Settings): it is with the manufacturer.` },
+        { to: { staff: direct ? DIRECT_ORDER_STAFF : TEAM.desk }, kind: 'request.sent', refNo: groupRef, link: LINK.manufacturing('orders'),
+          title: `${dist.name} ordered ${what} from ${maker}`,
+          body: `${groupRef} became ${refs}. ${direct ? 'No approval needed (Settings): it is with the manufacturer.' : `Accepted by ${user.name}: sent to the manufacturer.`}` },
       );
     }
   }
@@ -548,7 +555,7 @@ export class PortalService {
       transport: r.transport ?? null,
       containerUnit: (own && r.containerUnit) || undefined,
       ...(r.manufacturerId ? { manufacturerId: r.manufacturerId } : {}),
-    }, direct ? `Ordered by ${r.distributor.name} (${r.groupRef ?? r.refNo})` : `From stock request ${r.refNo}`, r.groupRef ?? null);
+    }, direct ? `Ordered by ${r.distributor.name} (${r.groupRef ?? r.refNo})` : `From stock request ${r.refNo}`, r.groupRef ?? null, direct);
     const full = await em.findOneOrFail(ProductionOrder, { where: { id: o.id }, relations: ['manufacturer'] });
     r.status = 'Accepted';
     r.productionOrderId = o.id;
@@ -560,7 +567,7 @@ export class PortalService {
         { to: { distributorId: r.distributorId }, kind: 'request.sent', tone: 'success', refNo: r.refNo, link: LINK.portal('stock'),
           title: `Order ${r.refNo} sent to ${full.manufacturer.name} as ${o.refNo}`,
           body: `${what}. You will be told when the manufacturer accepts it, gives a date, and when it is ready and dispatched.` },
-        { to: { staff: TEAM.desk }, kind: 'request.sent', refNo: r.refNo, link: LINK.manufacturing('orders'),
+        { to: { staff: DIRECT_ORDER_STAFF }, kind: 'request.sent', refNo: r.refNo, link: LINK.manufacturing('orders'),
           title: `${r.distributor.name} ordered ${what} from ${full.manufacturer.name}`,
           body: `${r.refNo} became ${o.refNo}. No approval needed (Settings): it is with the manufacturer.` },
       );

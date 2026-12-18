@@ -617,7 +617,7 @@ export const orderRef = (row: Pick<ProductionOrder, 'refNo' | 'groupRef'> & { gr
 export const orderState = (o: ProductionOrder) => {
   if (o.status === 'Accepted' && o.receivedContainers >= o.containers) return 'Delivered';
   // dispatched at Ready to Dispatch: everything that was ready left the factory
-  if (o.status === 'Accepted' && o.readyContainers != null && o.shippedContainers >= o.readyContainers) return o.receivedContainers > 0 ? `Received ${o.receivedContainers}` : 'Dispatched';
+  if (o.status === 'Accepted' && o.readyContainers != null && o.shippedContainers >= o.readyContainers) return o.receivedContainers > 0 ? `Delivered ${o.receivedContainers}` : 'Dispatched';
   if (o.status === 'Accepted' && o.shippedContainers > 0) return `Shipped ${o.shippedContainers}/${o.containers}`;
   return o.status === 'Accepted' && o.stage ? o.stage : o.status === 'Sent' ? 'Acceptance pending' : o.status;
 };

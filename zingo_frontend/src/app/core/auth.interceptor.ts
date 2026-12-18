@@ -24,7 +24,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
     tap((ev) => {
       if (!change || !(ev instanceof HttpResponse)) return;
       clearTimeout(bellTimer);
-      bellTimer = setTimeout(() => injector.get(NotificationCenter).refresh(), 400);
+      bellTimer = setTimeout(() => injector.get(NotificationCenter).saved(), 400);
     }),
     catchError((err: HttpErrorResponse) => {
       if (err.status === 401 && !req.url.endsWith('/auth/login')) auth.logout();

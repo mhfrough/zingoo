@@ -2148,6 +2148,55 @@ ok('the price list tells what can be ordered, not who makes it', k6Rates.length 
 const k6Claims = (await call(T.dist, 'GET', '/delivery-claims')).json ?? [];
 ok('claims carry their order number and hide the manufacturer', k6Claims.every((c) => c.manufacturer === 'Zen Foods' || c.manufacturer === null) && k6Claims.some((c) => c.orderRef), JSON.stringify(k6Claims.slice(0, 2).map((c) => [c.refNo, c.orderRef, c.manufacturer])));
 
+// ── Q (2026-12-18): numbers on the menu and the tabs; orders waiting for the manufacturer are counted ──
+const qB = async (t, look = '') => (await call(t, 'GET', `/notifications/badges${look}`)).json;
+const qN = (b, page, tab) => b?.badges?.tabs?.[page]?.[tab] ?? 0;
+const qStaff = async () => ({ owner: await qB(T.owner), sales: await qB(T.sales), factory: await qB(T.factory), dist: await qB(T.dist), maker: await qB(p3Maker) });
+const q0 = await qStaff();
+const qReq = (await call(T.dist, 'POST', '/portal/requests', { date: kDay, productId: p5Mo.productId, cartons: 4 })).json;
+const qMo = qReq?.productionOrder;
+const q1 = await qStaff();
+ok('a distributor order sent straight on makes one staff notice, Manufacturing included', await nHas(T.owner, 'request.sent', qReq?.refNo)
+  && await nHas(T.factory, 'request.sent', qReq?.refNo) && await nHas(T.sales, 'request.sent', qReq?.refNo)
+  && !(await nHas(T.owner, 'order.sent', qMo?.refNo)) && !(await nHas(T.factory, 'order.sent', qMo?.refNo)));
+ok('the manufacturer is still told about it', await nHas(p3Maker, 'order.sent', qMo?.refNo));
+ok('a new distributor order counts on Manufacturing > orders and the Manufacturer Portal for staff', qN(q1.owner, 'manufacturing', 'orders') === qN(q0.owner, 'manufacturing', 'orders') + 1
+  && qN(q1.owner, 'factory', 'orders') === qN(q0.owner, 'factory', 'orders') + 1, JSON.stringify([q0.owner?.badges, q1.owner?.badges]));
+ok('and on Distribution > distributor orders and the Distributor portal > orders', qN(q1.owner, 'distribution', 'dist-orders') === qN(q0.owner, 'distribution', 'dist-orders') + 1
+  && qN(q1.owner, 'portal', 'orders') === qN(q0.owner, 'portal', 'orders') + 1);
+ok('a page badge is the sum of its tabs', Object.entries(q1.owner?.badges?.tabs ?? {}).every(([p, t]) => q1.owner.badges.pages[p] === Object.values(t).reduce((n, x) => n + x, 0)));
+ok('each staff role sees only the pages it can open', Object.keys(q1.sales?.badges?.pages ?? {}).every((p) => ['overview', 'distribution', 'pricing', 'portal'].includes(p))
+  && qN(q1.sales, 'distribution', 'dist-orders') === qN(q0.sales, 'distribution', 'dist-orders') + 1
+  && Object.keys(q1.factory?.badges?.pages ?? {}).every((p) => ['overview', 'manufacturing', 'pricing', 'factory'].includes(p))
+  && qN(q1.factory, 'manufacturing', 'orders') === qN(q0.factory, 'manufacturing', 'orders') + 1, JSON.stringify([q1.sales?.badges, q1.factory?.badges]));
+ok('the distributor sees its order counted on My orders, and only its portal', qN(q1.dist, 'portal', 'orders') === qN(q0.dist, 'portal', 'orders') + 1
+  && Object.keys(q1.dist?.badges?.pages ?? {}).every((p) => p === 'portal'));
+ok('the manufacturer sees it on its orders to accept, and only its portal', qN(q1.maker, 'factory', 'orders') === qN(q0.maker, 'factory', 'orders') + 1
+  && Object.keys(q1.maker?.badges?.pages ?? {}).every((p) => p === 'factory'));
+const qLook = await qB(T.owner, `?distributorId=${p5Mo.distributorId}`);
+ok('staff looking at one distributor get its own tab numbers', qLook?.partner?.tabs?.orders === qN(q1.dist, 'portal', 'orders'), JSON.stringify(qLook?.partner));
+ok('staff looking at one manufacturer get its own tab numbers', (await qB(T.owner, `?manufacturerId=${p5Mo.manufacturerId}`))?.partner?.tabs?.orders === qN(q1.maker, 'factory', 'orders'));
+ok('a partner login cannot look at another partner', (await qB(T.dist, `?manufacturerId=${p5Mo.manufacturerId}`))?.partner === null);
+ok('the 45-second read carries the same badges', JSON.stringify((await call(T.owner, 'GET', '/notifications/pending')).json?.badges) === JSON.stringify(q1.owner?.badges));
+await call(p3Maker, 'POST', `/production-orders/${qMo?.id}/accept`, { readyDate: kDay });
+const q2 = await qStaff();
+ok('accepted: no longer waiting for staff or the distributor', qN(q2.owner, 'manufacturing', 'orders') === qN(q0.owner, 'manufacturing', 'orders')
+  && qN(q2.owner, 'distribution', 'dist-orders') === qN(q0.owner, 'distribution', 'dist-orders') && qN(q2.dist, 'portal', 'orders') === qN(q0.dist, 'portal', 'orders'));
+ok('accepted: the manufacturer now has progress to report on it', qN(q2.maker, 'factory', 'orders') === qN(q1.maker, 'factory', 'orders'), JSON.stringify([q1.maker?.badges, q2.maker?.badges]));
+const qRej = (await call(T.dist, 'POST', '/portal/requests', { date: kDay, productId: p5Mo.productId, cartons: 2 })).json?.productionOrder;
+await call(p3Maker, 'POST', `/production-orders/${qRej?.id}/reject`, { reason: 'Badge check' });
+ok('a rejected order is not counted anywhere', qN(await qB(T.owner), 'manufacturing', 'orders') === qN(q0.owner, 'manufacturing', 'orders')
+  && qN(await qB(p3Maker), 'factory', 'orders') === qN(q2.maker, 'factory', 'orders'));
+
+// Q4: Distribution > Distributor orders reads the production orders made for distributors
+const qSalesList = await call(T.sales, 'GET', '/production-orders');
+ok('Distribution staff can list production orders', qSalesList.status === 200, String(qSalesList.status));
+ok('but only orders for distributors, never drafts or warehouse orders', (qSalesList.json ?? []).length > 0
+  && (qSalesList.json ?? []).every((o) => o.distributorId && o.status !== 'Draft')
+  && (qSalesList.json ?? []).some((o) => o.id === qMo?.id) && (qSalesList.json ?? []).some((o) => o.id === qRej?.id && o.status === 'Rejected'));
+ok('Manufacturing staff still see every order', ((await call(T.factory, 'GET', '/production-orders')).json ?? []).length >= (qSalesList.json ?? []).length);
+ok('a distributor still cannot list production orders -> 403', (await call(T.dist, 'GET', '/production-orders')).status === 403);
+
 // ── L (2026-11-26): platform, logos, super admin, rich text, references, clearing the business data ──
 const lRoot = process.env.ROOT_EMAIL ? (await call(null, 'POST', '/auth/login', { email: process.env.ROOT_EMAIL, password: process.env.ROOT_PASSWORD })).json?.access_token : null;
 if (lRoot) {

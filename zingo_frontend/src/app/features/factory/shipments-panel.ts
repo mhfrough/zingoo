@@ -266,10 +266,11 @@ export class ShipmentsPanel {
   protected emptyText = computed(() => (this.mode() === 'factory' ? 'Ship an accepted order when it is ready.' : 'Shipments from the manufacturer appear here.'));
 
   protected columns = computed<TableColumn<LoadRow>[]>(() => [
+    // the route first ("Zen Foods → Rabani"), the product under it (client, 2026-12-18)
     {
-      id: 'product', label: this.mode() === 'distributor' ? 'Delivery / From' : 'Shipment / To', kind: 'title',
-      value: (s) => (s.group.length > 1 ? `${s.group.length} products` : productLabel(s.product)),
-      sub: (s) => (this.mode() === 'distributor' ? s.manufacturer.name : this.mode() === 'company' ? `${s.manufacturer.name} → ${destinationOf(s)}` : destinationOf(s)),
+      id: 'product', label: this.mode() === 'distributor' ? 'From / product' : this.mode() === 'company' ? 'From → to / product' : 'To / product', kind: 'title',
+      value: (s) => (this.mode() === 'distributor' ? s.manufacturer.name : this.mode() === 'company' ? `${s.manufacturer.name} → ${destinationOf(s)}` : destinationOf(s)),
+      sub: (s) => (s.group.length > 1 ? `${s.group.length} products` : productLabel(s.product)),
     },
     {
       id: 'ref', label: 'Shipment no. / quantity', kind: 'mono', value: (s) => s.dispatchRef ?? s.refNo, sortValue: (s) => s.shipDate,
@@ -286,7 +287,8 @@ export class ShipmentsPanel {
     { id: 'value', label: 'Value', kind: 'money', priority: 2, value: (s) => s.group.reduce((n, x) => n + (x.status === 'Received' ? x.receivedValue : x.value), 0) },
     {
       id: 'status', label: 'Status', kind: 'tag', tone: (s): Tone => (s.status === 'In transit' ? 'warning' : s.overdue ? 'danger' : 'success'),
-      value: (s) => (s.status === 'In transit' ? 'In transit' : s.receivedContainers === s.containers ? 'Received' : `Received ${s.receivedContainers}/${s.containers}`),
+      // "Delivered" is the word the client uses for a load that arrived (the stored status stays Received)
+      value: (s) => (s.status === 'In transit' ? 'In transit' : s.receivedContainers === s.containers ? 'Delivered' : `Delivered ${s.receivedContainers}/${s.containers}`),
       sub: (s) => (s.soldContainers ? `${s.soldContainers} sold · ` : '') + (s.sellBy ? `Sell by ${fmtDate(s.sellBy)}${s.daysLeft !== null && s.onHandContainers ? ` · ${s.daysLeft < 0 ? `${-s.daysLeft} days late` : `${s.daysLeft} days left`}` : ''}` : s.receiptNote ?? ''),
     },
   ]);

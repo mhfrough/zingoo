@@ -2,11 +2,15 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { NotificationCenter } from '../../layout/notification-center';
 import { FactoryApi } from '../factory/factory.api';
 import { ShipmentsPanel } from '../factory/shipments-panel';
 import { DeliveryClaimsPanel } from '../factory/delivery-claims-panel';
 import { InvoicesPanel } from '../factory/invoices-panel';
 import { TrailPanel } from '../factory/trail-panel';
+import { OrdersPanel } from '../factory/orders-panel';
+import { DistributorBillsPanel } from './distributor-bills-panel';
+import { SettingsStore } from '../../core/settings.store';
 import { errorText } from '../../shared/errors';
 import { docDate, Tone, fmtAmount, fmtDate, fmtMoney, fmtNumber } from '../../shared/format';
 import {
@@ -29,7 +33,7 @@ interface DistributorRow {
 @Component({
   selector: 'app-distribution',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, OrderForm, CollectionForm, DistributorForm, CreditOverrideForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel],
+  imports: [RouterLink, Btn, DataTable, Kpi, PageHeader, Tabs, TabPanel, OrderForm, CollectionForm, DistributorForm, CreditOverrideForm, ShipmentsPanel, DeliveryClaimsPanel, InvoicesPanel, TrailPanel, OrdersPanel, DistributorBillsPanel],
   templateUrl: './distribution.html',
 })
 export class Distribution {
@@ -55,6 +59,12 @@ export class Distribution {
   protected shipments = rxResource({ params: () => this.tick(), stream: () => this.factory.shipments() });
   protected distStock = rxResource({ params: () => this.tick(), stream: () => this.factory.stock() });
   protected distInvoices = rxResource({ params: () => this.tick(), stream: () => this.factory.invoices() });
+  /** orders distributors placed (production orders made for a distributor): whether the manufacturer accepted them */
+  /** the production steps a manufacturer reports (Settings list), for the progress column */
+  protected stages = computed(() => this.store.options('ORDER_STAGE'));
+  private store = inject(SettingsStore);
+  protected productionOrders = rxResource({ params: () => this.tick(), stream: () => this.factory.orders() });
+  protected distOrders = computed(() => (this.productionOrders.hasValue() ? this.productionOrders.value() : []).filter((o) => !!o.distributorId && o.status !== 'Draft'));
   protected trail = rxResource({ params: () => this.tick(), stream: () => this.factory.trail() });
   /** Admin, Finance and Distribution verify invoices and record payments */
   protected canManageInvoices = computed(() => ['Admin', 'Finance', 'Distribution'].includes(this.auth.user()?.role ?? ''));
@@ -73,14 +83,18 @@ export class Distribution {
   /** the earlier sales orders are read-only while the flow is switched off */
   protected noActions = (): RowAction[] => [];
 
-  protected tab = signal('sales');
+  protected tab = signal('dist-orders');
+  private center = inject(NotificationCenter);
+  /** a tab's number is what waits there (from the server, read with the bell) */
   protected tabs = computed<TabItem[]>(() => {
-    const toReceive = (this.shipments.value() ?? []).filter((s) => s.status === 'In transit').length;
+    const n = (id: string) => this.center.tab('distribution', id);
     return [
-      { id: 'sales', label: 'Sales invoices', icon: 'receipt', count: this.toVerify() || null },
-      { id: 'stock', label: 'Deliveries & stock', icon: 'truck', count: toReceive || null },
+      { id: 'dist-orders', label: 'Distributor orders', icon: 'package', count: n('dist-orders') },
+      { id: 'bills', label: 'Invoices to distributors', icon: 'receipt' },
+      { id: 'sales', label: 'Distributor sales', icon: 'book', count: n('sales') },
+      { id: 'stock', label: 'Deliveries & stock', icon: 'truck', count: n('stock') },
       { id: 'distributors', label: 'Distributors', icon: 'users' },
-      { id: 'orders', label: this.legacy() ? 'Sales orders' : 'Earlier sales orders', icon: 'package' },
+      { id: 'orders', label: this.legacy() ? 'Sales orders' : 'Earlier sales orders', icon: 'package', count: n('orders') },
     ];
   });
 
@@ -108,6 +122,10 @@ export class Distribution {
   protected fmtNumber = fmtNumber;
 
   constructor() {
+    // someone else changed something here (the bell's read saw it): read the lists again
+    effect(() => {
+      if (this.center.changes()) untracked(() => this.reload());
+    });
     effect(() => {
       if (this.new() !== 'order' || !this.canWrite()) return;
       untracked(() => {

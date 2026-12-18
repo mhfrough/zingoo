@@ -11,6 +11,8 @@ import { ProductionOrderForm } from './order-form';
 import { printVoucher } from '../../shared/print';
 import { orderVoucher } from './vouchers';
 
+type OrderView = 'all' | 'draft' | 'hold' | 'accepted' | 'delivered' | 'rejected' | 'cancelled';
+
 /**
  * The production orders table with every action on it, used by both sides:
  * - `company` (Manufacturing page): place, edit, send and delete orders; staff may also answer for a
@@ -25,17 +27,25 @@ import { orderVoucher } from './vouchers';
     <div class="card" data-flush>
       <div class="card__head">
         <div>
-          <h2>{{ mode() === 'company' ? 'Production orders' : 'Orders from Zen Foods' }}</h2>
-          <p>{{ mode() === 'company'
+          <h2>{{ heading() ?? (mode() === 'company' ? 'Production orders' : 'Orders from Zen Foods') }}</h2>
+          <p>{{ subtitle() ?? (mode() === 'company'
             ? 'Containers ordered from manufacturers: sent, accepted and in production'
-            : 'Accept or reject each order, then report every production step' }}</p>
+            : 'Accept or reject each order, then report every production step') }}</p>
         </div>
         @if (mode() === 'company' && canPlace()) {
           <button appBtn variant="primary" icon="plus" (click)="openNew()">New production order</button>
         }
       </div>
       <div class="card__body">
-        <app-data-table [columns]="columns()" [rows]="rows()" [actions]="actions" [loading]="loading()" [error]="error()"
+        <div class="status-chips" role="group" aria-label="Show orders by status">
+          @for (c of chips(); track c.id) {
+            <button type="button" class="status-chip" [attr.data-tone]="c.count ? c.tone : null" [attr.aria-pressed]="view() === c.id"
+                    [attr.title]="c.hint" (click)="view.set(c.id)">
+              {{ c.label }} <span class="status-chip__count">{{ c.count }}</span>
+            </button>
+          }
+        </div>
+        <app-data-table [columns]="columns()" [rows]="shown()" [actions]="actions" [loading]="loading()" [error]="error()"
           [stamp]="mode() === 'company'"
           searchPlaceholder="Search orders" [emptyTitle]="mode() === 'company' ? 'No production orders yet' : 'No orders yet'"
           [emptyText]="mode() === 'company' ? 'Place the first order with a manufacturer.' : 'Orders from Zen Foods appear here.'"
@@ -77,6 +87,9 @@ export class OrdersPanel {
   readonly requests = input<PaymentRequest[]>([]);
   readonly position = input<Position | null>(null);
   readonly manufacturer = input<Manufacturer | null>(null);
+  /** card title and line under it, when the page shows a part of the orders (Distribution: distributor orders) */
+  readonly heading = input<string>();
+  readonly subtitle = input<string>();
   /** something changed: reload */
   readonly changed = output<void>();
   protected invoiceOpen = signal(false);
@@ -96,6 +109,39 @@ export class OrdersPanel {
   protected current = signal<OrderRow | null>(null);
   /** one row per combined order (a distributor order of several products is one order here) */
   protected rows = computed(() => groupOrders(this.orders()));
+
+  /** the status chip that is on: all orders, or one stage of them */
+  protected view = signal<OrderView>('all');
+  /**
+   * Where an order stands, for the chips: on hold until the manufacturer answers, accepted while it is made and on its
+   * way, delivered once every container arrived (client, 2026-12-18: "show counts: on hold, accepted or not").
+   */
+  protected viewOf = (o: OrderRow): OrderView => {
+    switch (o.status) {
+      case 'Draft': return 'draft';
+      case 'Sent': return 'hold';
+      case 'Rejected': return 'rejected';
+      case 'Cancelled': return 'cancelled';
+      default: return o.group.every((x) => (x.receivedContainers ?? 0) >= x.containers) ? 'delivered' : 'accepted';
+    }
+  };
+  protected chips = computed(() => {
+    const rows = this.rows();
+    const n = (v: OrderView) => rows.filter((o) => this.viewOf(o) === v).length;
+    const factory = this.mode() === 'factory';
+    const all: { id: OrderView; label: string; hint: string; tone: Tone; count: number; always?: boolean }[] = [
+      { id: 'all', label: 'All', hint: 'Every order', tone: 'neutral', count: rows.length, always: true },
+      { id: 'draft', label: 'Drafts', hint: 'Not sent to the manufacturer yet', tone: 'neutral', count: n('draft') },
+      { id: 'hold', label: factory ? 'To accept' : 'On hold', hint: 'Sent, waiting for the manufacturer to accept or reject', tone: 'warning', count: n('hold'), always: true },
+      { id: 'accepted', label: 'Accepted', hint: 'Accepted: in production or on the way', tone: 'info', count: n('accepted'), always: true },
+      { id: 'delivered', label: 'Delivered', hint: 'Every container arrived', tone: 'success', count: n('delivered') },
+      { id: 'rejected', label: 'Rejected', hint: 'The manufacturer declined', tone: 'danger', count: n('rejected'), always: true },
+      { id: 'cancelled', label: 'Cancelled', hint: 'Cancelled by Zen Foods', tone: 'neutral', count: n('cancelled') },
+    ];
+    // the chip that is on stays visible even when it empties
+    return all.filter((c) => c.always || c.count > 0 || c.id === this.view());
+  });
+  protected shown = computed(() => (this.view() === 'all' ? this.rows() : this.rows().filter((o) => this.viewOf(o) === this.view())));
   protected reason = signal<{ heading: string; action: string; hint: string; done: string; run: ((r: string) => Observable<unknown>) | undefined }>({
     heading: '', action: '', hint: '', done: '', run: undefined,
   });

@@ -10,6 +10,11 @@
       <button appBtn icon="factory" (click)="manufacturerOpen.set(true)">Add manufacturer</button>
     </ng-container>
   }
+  @if (auth.can('distribution')) {
+    <ng-container pageActions>
+      <a appBtn icon="receipt" routerLink="/admin/distribution" [queryParams]="{ tab: 'bills' }">Invoice a distributor</a>
+    </ng-container>
+  }
   @if (auth.can('distribution') && legacy()) {
     <ng-container pageActions>
       <a appBtn icon="plus" routerLink="/admin/distribution" [queryParams]="{ new: 'order' }">Sales order</a>

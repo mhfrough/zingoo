@@ -22,6 +22,17 @@
   </div>
 
   <app-tabs [tabs]="tabs()" [(active)]="tab" ariaLabel="Distribution sections">
+    <ng-template appTabPanel="dist-orders">
+      <app-orders-panel mode="company" heading="Distributor orders"
+        subtitle="Every order a distributor placed, and whether the manufacturer accepted it"
+        [orders]="distOrders()" [stages]="stages()" [loading]="productionOrders.isLoading()"
+        [error]="productionOrders.error() ? 'The server did not answer.' : null" (changed)="reload()" />
+    </ng-template>
+
+    <ng-template appTabPanel="bills">
+      <app-distributor-bills-panel [distributors]="distributors.value() ?? []" [tick]="tick()" />
+    </ng-template>
+
     <ng-template appTabPanel="sales">
       <div class="stack">
         <app-invoices-panel mode="company" [invoices]="distInvoices.value() ?? []" [loading]="distInvoices.isLoading()"

@@ -23,6 +23,19 @@ export class ActionsController {
     return this.service.pending(req.user, { distributorId, manufacturerId });
   }
 
+  @Get('badges')
+  @Roles(...ROLES)
+  @ApiOperation({ summary: 'The numbers on the menu and the tabs: what waits on this login per page and tab, plus orders waiting for the manufacturer' })
+  @ApiQuery({ name: 'distributorId', required: false, description: 'staff on the distributor portal: also the badges of this distributor\'s tabs' })
+  @ApiQuery({ name: 'manufacturerId', required: false, description: 'staff on the manufacturer portal: also the badges of this manufacturer\'s tabs' })
+  badges(
+    @Request() req: any,
+    @Query('distributorId', new ParseUUIDPipe({ optional: true })) distributorId?: string,
+    @Query('manufacturerId', new ParseUUIDPipe({ optional: true })) manufacturerId?: string,
+  ) {
+    return this.service.badges(req.user, { distributorId, manufacturerId });
+  }
+
   @Get('counts')
   @Roles(...ROLES)
   @ApiOperation({ summary: 'Unread notices and open items this login has to act on' })

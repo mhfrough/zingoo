@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { NotificationCenter } from '../../layout/notification-center';
 import { errorText } from '../../shared/errors';
 import { docDate, Tone, fmtAmount, fmtDate, fmtMoney, fmtNumber } from '../../shared/format';
 import {
@@ -62,16 +63,20 @@ export class Manufacturing {
   /** containers received by distributors and not yet sold */
   protected containersHeld = computed(() => (this.distStock.value()?.byProduct ?? []).reduce((n, r) => n + r.containers, 0));
 
-  /** the page sections (no counts on the tabs: the Dashboard tab holds them) */
+  private center = inject(NotificationCenter);
+  /** the page sections; a tab's number is what waits there (from the server, read with the bell) */
   protected tab = signal('dashboard');
-  protected tabs: TabItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
-    { id: 'payments', label: 'Manufacturer payments', icon: 'banknote' },
-    { id: 'orders', label: 'Orders & deliveries', icon: 'factory' },
-    { id: 'products', label: 'Products', icon: 'package' },
-    { id: 'warehouse', label: 'Warehouse & batches', icon: 'boxes' },
-    { id: 'makers', label: 'Manufacturers', icon: 'factory' },
-  ];
+  protected tabs = computed<TabItem[]>(() => {
+    const n = (id: string) => this.center.tab('manufacturing', id);
+    return [
+      { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+      { id: 'payments', label: 'Manufacturer payments', icon: 'banknote', count: n('payments') },
+      { id: 'orders', label: 'Orders & deliveries', icon: 'factory', count: n('orders') },
+      { id: 'products', label: 'Products', icon: 'package', count: n('products') },
+      { id: 'warehouse', label: 'Warehouse & batches', icon: 'boxes', count: n('warehouse') },
+      { id: 'makers', label: 'Manufacturers', icon: 'factory' },
+    ];
+  });
   /** the Dashboard counts: what waits, and the tab where it is handled */
   protected attention = computed<AttentionItem[]>(() => {
     const reqs = this.mfrRequests.value() ?? [];
@@ -121,6 +126,10 @@ export class Manufacturing {
   protected fmtMoney = fmtMoney;
 
   constructor() {
+    // someone else changed something here (the bell's read saw it): read the lists again
+    effect(() => {
+      if (this.center.changes()) untracked(() => this.reload());
+    });
     effect(() => {
       const what = this.new();
       if (!what || !this.canWrite()) return;

@@ -32,7 +32,7 @@ function ago(iso: string): string {
 /**
  * The bell in the top bar, for every login: notices about what happened, newest first, unread highlighted. What is
  * still open and has to be done is in the pending-actions sidebar (pending-panel.ts). This component keeps the shared
- * NotificationCenter fresh: every 45 seconds while the tab is visible, and after every navigation.
+ * NotificationCenter fresh: every 20 seconds while the tab is visible, when the window gets focus, and after every navigation.
  */
 @Component({
   selector: 'app-notification-bell',
@@ -214,13 +214,15 @@ export class NotificationBell {
     this.center.refresh();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') this.center.refresh();
-    }, 45_000);
+    }, 20_000);
     const onVisible = () => document.visibilityState === 'visible' && this.center.refresh();
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
     const sub = this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => this.center.refresh());
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
       sub.unsubscribe();
     });
   }

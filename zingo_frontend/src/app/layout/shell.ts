@@ -10,13 +10,13 @@ import { filter, map } from 'rxjs';
 import { AuthService } from '../core/auth.service';
 import { SettingsStore } from '../core/settings.store';
 import { Identity, PlatformStore } from '../core/platform.store';
-import { NAV, NAV_GROUPS, homePath, visibleNav } from '../portal.config';
+import { NAV, NAV_GROUPS, NavItem, homePath, pageKey, visibleNav } from '../portal.config';
 import { errorText } from '../shared/errors';
 import { CONNECTION_STATUS, ConnectionStatus, IconComponent, RowFocus, ToastService, UnsavedChanges } from '../ui';
 import { ViewAsOption } from '../core/auth.service';
 import { prefersReducedMotion } from '../ui/motion';
 import { NotificationBell } from './notification-bell';
-import { PendingItem } from './notification-center';
+import { NotificationCenter, PendingItem } from './notification-center';
 import { PendingPanel } from './pending-panel';
 
 /** Sidebar + top bar around every portal page. Below 1100px the sidebar is a drawer. */
@@ -50,6 +50,9 @@ export class Shell {
 
   /** realtime connection state for the top bar pill (hidden until the platform layer provides CONNECTION_STATUS) */
   protected conn = inject(CONNECTION_STATUS, { optional: true });
+  private center = inject(NotificationCenter);
+  /** the number next to a menu item: what waits on this login there (null = nothing, no badge) */
+  protected navBadge = (n: NavItem) => this.center.badges().pages[pageKey(n)] || null;
 
   private toast = inject(ToastService);
   /** an Admin can switch to another account; while switched, the top bar offers the way back */

@@ -46,6 +46,18 @@ export interface PendingItem {
   tone: NoteTone;
 }
 
+/**
+ * The numbers on the menu and on the tabs: per page key (as in ROLE_PAGES), per tab id, how many things wait there.
+ * `pages` is the sum of a page's tabs. A page or tab with nothing waiting is left out (no zero badges).
+ */
+export interface Badges {
+  pages: Record<string, number>;
+  tabs: Record<string, Record<string, number>>;
+}
+
+/** a partner portal page and the partner it is opened on */
+type Look = { distributorId?: string; manufacturerId?: string };
+
 type Row = Record<string, any>;
 /** an item before the defaults are filled in; no link = the reader's role cannot open a page for it */
 type Draft = Omit<PendingItem, 'due' | 'overdue' | 'act' | 'link' | 'target' | 'action'>
@@ -53,6 +65,8 @@ type Draft = Omit<PendingItem, 'due' | 'overdue' | 'act' | 'link' | 'target' | '
 
 const ZEN = 'Zen Foods';
 const YOU = 'You';
+/** a read-only partner login: its Owner or Manager acts */
+const TEAM_MATE = 'Your team';
 const FINANCE = `${ZEN} Finance`;
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (n: number) => `PKR ${fmt(n)}`;
@@ -61,6 +75,14 @@ const factory = (tab: string) => `/admin/factory-portal?tab=${tab}`;
 const accounting = (tab: string) => `/admin/accounting?tab=${tab}`;
 const exportsTab = (tab: string) => `/admin/exports?tab=${tab}`;
 const DISTRIBUTORS = '/admin/settings?tab=distributors';
+/** app paths whose page key (ROLE_PAGES) differs from the path */
+const PAGE_KEYS: Record<string, string> = { 'partner-portal': 'portal', 'factory-portal': 'factory' };
+/** "/admin/partner-portal?tab=desk" -> ['portal', 'desk']; no tab -> '' */
+const placeOf = (link: string): [page: string, tab: string] => {
+  const [path, query] = link.split('?');
+  const page = path.replace(/^\/admin\//, '').split('/')[0];
+  return [PAGE_KEYS[page] ?? page, new URLSearchParams(query ?? '').get('tab') ?? ''];
+};
 
 /**
  * What is open across the whole business, for one login: the decisions waiting on the reader (with the button that
@@ -76,14 +98,85 @@ export class ActionsService {
     private readonly orderMoney: DistOrderMoneyService,
   ) {}
 
-  /** the sidebar and the bell in one call; staff looking at one partner's portal also get that partner's own list */
-  async pending(user: ActionUser, look: { distributorId?: string; manufacturerId?: string } = {}) {
+  /**
+   * The sidebar, the bell and the menu / tab badges in one call; staff looking at one partner's portal also get that
+   * partner's own list and the badges of its portal tabs.
+   */
+  async pending(user: ActionUser, look: Look = {}) {
     const [unread, items, partner] = await Promise.all([this.notes.unread(user), this.waiting(user), this.partner(user, look)]);
-    return { unread, items, partner };
+    return { unread, items, partner, badges: await this.badgesOf(user, items) };
+  }
+
+  /** only the badges (the same numbers `pending` carries) */
+  async badges(user: ActionUser, look: Look = {}) {
+    const { badges, partner } = await this.pending(user, look);
+    return { badges, partner: partner ? { name: partner.name, tabs: partner.tabs } : null };
+  }
+
+  /**
+   * Counts the items the reader (or its colleagues, for a read-only partner login) has to act on, on the page and
+   * tab each one links to; then adds the orders still waiting for the manufacturer's answer, which wait on no one
+   * here but which the client wants counted wherever orders are shown.
+   */
+  private async badgesOf(user: ActionUser, items: PendingItem[]): Promise<Badges> {
+    const tabs: Badges['tabs'] = {};
+    const add = (page: string, tab: string, n = 1) => {
+      if (n <= 0) return;
+      tabs[page] ??= {};
+      tabs[page][tab] = (tabs[page][tab] ?? 0) + n;
+    };
+    const role = user.role as Role;
+    const pages = ROLE_PAGES[role] ?? [];
+    for (const i of items) {
+      if (!i.mine && i.waitingOn !== TEAM_MATE) continue;
+      const [page, tab] = placeOf(i.link);
+      add(page, tab);
+      // Finance pays manufacturer invoices on its own page; the Manufacturing page shows them under payments too
+      if (i.kind === 'Payment request' && page === 'finance' && pages.includes('manufacturing')) add('manufacturing', 'payments');
+    }
+    const held = await this.onHold(user);
+    if (role === 'Distributor') add('portal', 'orders', held.requests + held.orders);
+    else if (role !== 'Manufacturer') {
+      // the manufacturer's own login has them as "to accept" already
+      if (pages.includes('manufacturing')) add('manufacturing', 'orders', held.orders);
+      if (pages.includes('factory')) add('factory', 'orders', held.orders);
+      if (pages.includes('distribution')) {
+        add('distribution', 'dist-orders', held.requests + held.forDistributors);
+        // loads on the way to distributors (the distributor confirms them; staff watch them on Deliveries & stock)
+        add('distribution', 'stock', held.toDistributors);
+      }
+      if (pages.includes('portal')) add('portal', 'orders', held.forDistributors);
+    }
+    const sums = Object.fromEntries(Object.entries(tabs).map(([p, t]) => [p, Object.values(t).reduce((n, x) => n + x, 0)]));
+    return { pages: sums, tabs };
+  }
+
+  /**
+   * Orders not answered yet, counted the way the order lists show them (a combined order once per manufacturer):
+   * production orders sent and not accepted or rejected (all, or those made for distributors), and distributor
+   * requests the Zen Foods desk has not accepted (only when Settings asks for that approval); for staff also the
+   * loads on the way to distributors (a combined dispatch once).
+   */
+  private async onHold(user: ActionUser) {
+    const scope = user.role === 'Distributor' ? { col: 'distributorId', id: user.distributorId }
+      : user.role === 'Manufacturer' ? { col: 'manufacturerId', id: user.manufacturerId } : null;
+    if (scope && !scope.id) return { orders: 0, forDistributors: 0, requests: 0, toDistributors: 0 };
+    const and = scope ? ` AND "${scope.col}" = $1` : '';
+    const params = scope ? [scope.id] : [];
+    const [[o], [r], [t]] = await Promise.all([
+      this.db.query(`SELECT COUNT(DISTINCT COALESCE("groupRef", "refNo") || ':' || "manufacturerId")::int AS n,
+                            COUNT(DISTINCT COALESCE("groupRef", "refNo") || ':' || "manufacturerId") FILTER (WHERE "distributorId" IS NOT NULL)::int AS d
+                       FROM production_orders WHERE status = 'Sent'${and}`, params),
+      scope?.col === 'manufacturerId' ? [{ n: 0 }]
+        : this.db.query(`SELECT COUNT(DISTINCT COALESCE("groupRef", "refNo"))::int AS n FROM portal_requests WHERE status = 'Requested'${and}`, params),
+      scope ? [{ n: 0 }]
+        : this.db.query(`SELECT COUNT(DISTINCT COALESCE("dispatchRef", "refNo"))::int AS n FROM production_shipments WHERE status = 'In transit' AND "distributorId" IS NOT NULL`),
+    ]);
+    return { orders: Number(o.n), forDistributors: Number(o.d), requests: Number(r.n), toDistributors: Number(t.n) };
   }
 
   /** what a partner has to do, as its Owner login sees it (only for staff who may open that portal) */
-  private async partner(user: ActionUser, look: { distributorId?: string; manufacturerId?: string }) {
+  private async partner(user: ActionUser, look: Look) {
     const pages = ROLE_PAGES[user.role as Role] ?? [];
     if (user.role === 'Distributor' || user.role === 'Manufacturer') return null;
     const as = look.distributorId && pages.includes('portal') ? { role: 'Distributor', table: 'distributors', id: look.distributorId }
@@ -91,11 +184,14 @@ export class ActionsService {
     if (!as) return null;
     const [row] = await this.db.query(`SELECT name FROM ${as.table} WHERE id = $1`, [as.id]);
     if (!row) return null;
-    const items = await this.waiting({
+    const them: ActionUser = {
       ...user, role: as.role, portalRole: 'Owner', readOnly: false,
       distributorId: as.role === 'Distributor' ? as.id : null, manufacturerId: as.role === 'Manufacturer' ? as.id : null,
-    });
-    return { name: row.name as string, items: items.map((i) => (i.mine ? { ...i, waitingOn: row.name as string } : i)) };
+    };
+    const items = await this.waiting(them);
+    // the partner's own tab badges on its portal page (the staff desk tab keeps the reader's own number)
+    const tabs = (await this.badgesOf(them, items)).tabs[as.role === 'Distributor' ? 'portal' : 'factory'] ?? {};
+    return { name: row.name as string, items: items.map((i) => (i.mine ? { ...i, waitingOn: row.name as string } : i)), tabs };
   }
 
   async counts(user: ActionUser) {
@@ -316,7 +412,7 @@ export class ActionsService {
     const q = (sql: string, params: unknown[] = [id]) => this.db.query(sql, params) as Promise<Row[]>;
     const may = (p: PortalPermit) => !user.readOnly && (PORTAL_PERMITS[p] as readonly string[]).includes(user.portalRole ?? 'Owner');
     /** on this login when its portal role may do it, else on a colleague */
-    const on = (p: PortalPermit) => (may(p) ? { waitingOn: YOU, mine: true } : { waitingOn: 'Your team', mine: false });
+    const on = (p: PortalPermit) => (may(p) ? { waitingOn: YOU, mine: true } : { waitingOn: TEAM_MATE, mine: false });
     const [reqs, advices, claims, dclaims, invoices, transit, xclaims, radvices, dispatches, cargo, unsold, money_] = await Promise.all([
       q(`SELECT COALESCE(r."groupRef", r."refNo") AS ref, (array_agg(r.id ORDER BY r."refNo"))[1] AS id, MIN(r.date)::text AS since, SUM(r.cartons)::int AS cartons,
                 COUNT(*)::int AS n, MIN(p.sku) AS sku FROM portal_requests r JOIN products p ON p.id = r."productId"
@@ -386,7 +482,7 @@ export class ActionsService {
   private async forManufacturer(user: ActionUser, id: string): Promise<Draft[]> {
     const q = (sql: string) => this.db.query(sql, [id]) as Promise<Row[]>;
     /** a Read-only login watches; its Owner or Manager acts */
-    const me = user.portalRole === 'Read-only' ? { waitingOn: 'Your team', mine: false } : { waitingOn: YOU, mine: true };
+    const me = user.portalRole === 'Read-only' ? { waitingOn: TEAM_MATE, mine: false } : { waitingOn: YOU, mine: true };
     const key = `COALESCE(o."groupRef", o."refNo")`;
     const [orders, making, toInvoice, dclaims, payReqs, transit, stages] = await Promise.all([
       q(`SELECT ${key} AS ref, (array_agg(o.id ORDER BY o."refNo"))[1] AS id, MIN(o."updatedAt")::date::text AS since, SUM(o.containers)::int AS containers, MIN(o."dueDate")::text AS due

@@ -26,7 +26,7 @@ export class ProductionOrdersController {
   constructor(private readonly service: ProductionOrdersService) {}
 
   @Get()
-  @Read('manufacturing', 'factory')
+  @Read('manufacturing', 'factory', 'distribution')
   @ApiQuery({ name: 'manufacturerId', required: false })
   list(@Request() req: any, @Query('manufacturerId') manufacturerId?: string) {
     return this.service.list(req.user, manufacturerId || undefined);

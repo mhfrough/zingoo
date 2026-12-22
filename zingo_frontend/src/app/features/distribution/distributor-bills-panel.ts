@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { SettingsStore } from '../../core/settings.store';
 import { Tone, fmtDate } from '../../shared/format';
-import { DataTable, RowAction, RowActionEvent, Select, SelectOption, TableColumn, ToastService } from '../../ui';
+import { DataTable, RowAction, RowActionEvent, Select, SelectOption, TableColumn } from '../../ui';
 import { Distributor } from '../ops/models';
 import { invoiceState, openDistOrderInvoice } from '../portal/order-invoice';
 import { PortalApi } from '../portal/portal.api';
@@ -37,8 +36,6 @@ import { IssueInvoiceForm } from './issue-invoice-form';
 })
 export class DistributorBillsPanel {
   private api = inject(PortalApi);
-  private store = inject(SettingsStore);
-  private toast = inject(ToastService);
 
   readonly distributors = input<Distributor[]>([]);
   /** every distributor's order money (Distribution reads it once for the page) */
@@ -95,7 +92,7 @@ export class DistributorBillsPanel {
       return;
     }
     const d = this.distributors().find((x) => x.id === e.row.distributorId);
-    openDistOrderInvoice(this.api, this.toast, e.row, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? '');
+    openDistOrderInvoice(e.row, { name: d?.name ?? 'Distributor', region: d?.region });
   }
 }
 

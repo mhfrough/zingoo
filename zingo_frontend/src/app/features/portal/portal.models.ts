@@ -217,6 +217,8 @@ export interface Attachment {
 
 /** one distributor order (DO- number) and its money: amount owed, paid, balance, days since the goods arrived */
 export interface OrderMoney {
+  /** one line per product, for the invoice: containers and their value at the distributor's price */
+  lines: OrderLine[];
   orderRef: string;
   distributorId: string;
   date: string;
@@ -240,6 +242,20 @@ export interface OrderMoney {
   invoiceRef: string | null;
   invoiceDate: string | null;
   invoiceAsked: boolean;
+}
+
+/** one product of an order; `receivedGross` is before the `credit` for goods that arrived damaged */
+export interface OrderLine {
+  name: string;
+  sku: string;
+  /** retail price tier in PKR (10 or 20) */
+  pack: number;
+  packetSize: string | null;
+  containers: number;
+  receivedContainers: number;
+  orderedValue: number;
+  receivedGross: number;
+  credit: number;
 }
 
 /** one payment on an order, with the balance after it */

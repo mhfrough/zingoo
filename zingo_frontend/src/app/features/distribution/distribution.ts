@@ -82,7 +82,7 @@ export class Distribution {
       return;
     }
     const d = (this.distributors.value() ?? []).find((x) => x.id === e.money.distributorId);
-    openDistOrderInvoice(this.portal, this.toast, e.money, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? '');
+    openDistOrderInvoice(e.money, { name: d?.name ?? 'Distributor', region: d?.region });
   }
   protected distOrders = computed(() => (this.productionOrders.hasValue() ? this.productionOrders.value() : []).filter((o) => !!o.distributorId && o.status !== 'Draft'));
   protected trail = rxResource({ params: () => this.tick(), stream: () => this.factory.trail() });

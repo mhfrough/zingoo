@@ -35,7 +35,7 @@ import { RequestForm } from './request-form';
 import { IntlPortal } from './intl-portal';
 import { OrderLedger, OrderPay, daysTone } from './order-money';
 import { printVoucher } from '../../shared/print';
-import { daysText, distributorOrderInvoice } from './order-invoice';
+import { daysText, openDistOrderInvoice } from './order-invoice';
 
 const STATUS_TONE: Record<string, Tone> = {
   Paid: 'success', Confirmed: 'success', Accepted: 'success', Approved: 'success', Open: 'info', 'Part paid': 'info',
@@ -327,18 +327,10 @@ export class Portal {
       this.ledgerOpen.set(true);
     }
   }
-  /**
-   * Zen Foods' invoice to the distributor for an order it received: the goods received at the distributor's price,
-   * less accepted damage credits, what was paid (advance and later payments) and the balance due.
-   */
+  /** the company's invoice on an order, in the client's own format (a pro-forma before the goods arrive) */
   private printOrderInvoice(o: OrderMoney) {
-    this.api.orderLedger(o.orderRef, this.dist() ?? undefined).subscribe({
-      next: ({ entries }) => {
-        const d = this.profile.value()?.distributor;
-        printVoucher(distributorOrderInvoice(o, entries, { name: d?.name ?? 'Distributor', region: d?.region }, this.store.settings()?.companyName ?? ''));
-      },
-      error: (err) => this.toast.error(errorText(err)),
-    });
+    const d = this.profile.value()?.distributor;
+    openDistOrderInvoice(o, { name: d?.name ?? 'Distributor', region: d?.region });
   }
 
   /** Finance / Admin take back a payment that did not arrive */

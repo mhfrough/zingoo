@@ -1,55 +1,40 @@
-import { Tone, fmtAmount2, fmtDate, fmtMoney, fmtNumber } from '../../shared/format';
-import { Voucher, issuerLines, issuerName, printVoucher } from '../../shared/print';
-import { errorText } from '../../shared/errors';
-import { ToastService } from '../../ui';
-import { PortalApi } from './portal.api';
-import { invoiceStamp } from '../factory/vouchers';
-import { OrderLedgerEntry, OrderMoney } from './portal.models';
-
-const boxes = (n: number) => `${fmtNumber(n)} container${n === 1 ? '' : 's'}`;
+import { Tone, fmtDate, fmtNumber } from '../../shared/format';
+import { showPrintPage } from '../../shared/print';
+import { InvoiceRow, distributorInvoiceHtml } from './distributor-invoice-page';
+import { OrderLine, OrderMoney } from './portal.models';
 
 /**
- * Zen Foods' invoice to a distributor for one order. Once goods arrived: the goods received at the distributor's
- * price, less accepted damage credits, what was paid (advance and later payments) and the balance due. Before that:
- * a pro-forma for the goods ordered, so the advance can be asked for. Used by the distributor portal and by
- * Distribution > Invoices to distributors.
+ * Opens the company's invoice to a distributor for one order in the print / PDF preview, in the client's own invoice
+ * format (their Excel invoice MF/2605, 2026-12-22). Once goods arrived: the containers received at the distributor's
+ * price, less accepted damage credits. Before that: a pro-forma for the goods ordered. Used by the distributor
+ * portal and by Distribution > Invoices to distributors.
  */
-export function distributorOrderInvoice(o: OrderMoney, entries: OrderLedgerEntry[], to: { name: string; region?: string | null }, company: string): Voucher {
-  const pays = entries.filter((x) => x.status === 'Active' && x.amount > 0);
+export function openDistOrderInvoice(o: OrderMoney, to: { name: string; region?: string | null }) {
   const received = o.receivedContainers > 0;
-  const credit = received ? Math.max(0, Math.round((o.receivedValue - o.amount) * 100) / 100) : 0;
-  const total = received ? o.amount : o.orderedValue;
-  const balance = Math.max(0, Math.round((total - o.paid) * 100) / 100);
-  return {
-    title: o.invoiceRef ? 'Invoice' : received ? 'Invoice (not issued yet)' : 'Pro-forma invoice', ref: o.invoiceRef ?? o.orderRef, facts: [],
-    table: {
-      head: ['Products', 'Ordered', 'Received', 'Amount (PKR)'],
-      rows: [[o.products.join(', '), boxes(o.containers), boxes(o.receivedContainers), fmtAmount2(received ? o.receivedValue : o.orderedValue)]],
-    },
-    note: received
-      ? `Goods received${o.receivedDate ? ` on ${fmtDate(o.receivedDate)}` : ''}, at the agreed distributor price. Payment is due ${o.creditDays ? `${o.creditDays} days after the invoice date` : 'on receipt'}.`
-      : `Pro-forma for the goods ordered, at the agreed distributor price. The invoice follows when the goods are received; payment is then due ${o.creditDays ? `within ${o.creditDays} days` : 'on receipt'}.`,
-    signatures: ['Issued by (Zen Foods)', 'Received by (distributor)'],
-    invoice: {
-      from: { name: company || issuerName() || 'Zen Foods', lines: issuerLines() },
-      to: { name: to.name, lines: to.region ? [to.region] : [] },
-      meta: [
-        ['Date Issue', o.invoiceDate ? fmtDate(o.invoiceDate) : o.receivedDate ? fmtDate(o.receivedDate) : fmtDate(o.date)],
-        ['Due Date', o.dueDate ? fmtDate(o.dueDate) : received ? 'On receipt' : 'After the invoice'],
-        ['Payment terms', o.creditDays ? `${o.creditDays} days after the invoice` : 'On receipt'],
-        ['Order date', fmtDate(o.date)], ['Order', o.orderRef],
-      ],
-      totals: [
-        { label: received ? 'Goods received' : 'Goods ordered', value: fmtMoney(received ? o.receivedValue : o.orderedValue) },
-        ...(credit > 0.009 ? [{ label: 'Less damage credit', value: '− ' + fmtMoney(credit) }] : []),
-        { label: 'Invoice total', value: fmtMoney(total), strong: true },
-      ],
-      paid: fmtMoney(o.paid),
-      balance: fmtMoney(balance),
-      status: invoiceStamp(total, o.paid, o.dueDate, true),
-      payments: { head: ['Payment', 'Date', 'Kind', 'Method', 'Amount (PKR)'], rows: pays.map((x) => [x.refNo, fmtDate(x.date), x.kind, x.method, fmtAmount2(x.amount)]) },
-    },
-  };
+  const rows: InvoiceRow[] = [];
+  for (const l of o.lines) {
+    const qty = received ? l.receivedContainers : l.containers;
+    if (qty <= 0) continue;
+    const amount = received ? l.receivedGross : l.orderedValue;
+    rows.push({ detail: productDetail(l), qty, rate: amount / qty, amount });
+    if (received && l.credit > 0.009) rows.push({ detail: ['Less: damaged goods', l.name], qty: null, rate: null, amount: -l.credit });
+  }
+  const title = o.invoiceRef ? 'Original invoice' : received ? 'Draft invoice (not issued)' : 'Pro-forma invoice';
+  const ref = o.invoiceRef ?? o.orderRef;
+  const place = to.region?.trim() ?? '';
+  showPrintPage(title, ref, distributorInvoiceHtml({
+    title, ref, date: o.invoiceDate ?? o.receivedDate ?? o.date, client: to.name, address: place, rows,
+    total: received ? o.amount : o.orderedValue,
+    note: place ? `Goods ${received ? 'Delivered' : 'to be Delivered'} to ${place}` : '',
+  }));
+}
+
+/** "MASALA MASTI" over "(RS.10/-) (SMALL)"; a name or size that already says the price ("Rs 10 pack") does not repeat it */
+function productDetail(p: OrderLine): string[] {
+  const saysPrice = (t: string) => /\brs\.?\s*\d/i.test(t);
+  const price = p.pack > 0 && !saysPrice(p.name) ? `(Rs.${fmtNumber(p.pack)}/-)` : '';
+  const size = p.packetSize && !saysPrice(p.packetSize) ? `(${p.packetSize})` : '';
+  return [p.name, [price, size].filter(Boolean).join(' ')].filter(Boolean);
 }
 
 /** "Day 12 of 30 · 18 left", "Overdue 4 days", "Paid" (null before goods arrive) */
@@ -72,11 +57,3 @@ export function invoiceState(o: OrderMoney): { label: string; tone: Tone; sub: s
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const subParts = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ') || null;
-
-/** read the order's payments and open its invoice (pro-forma before the goods arrive) in the print / PDF preview */
-export function openDistOrderInvoice(api: PortalApi, toast: ToastService, o: OrderMoney, to: { name: string; region?: string | null }, company: string) {
-  api.orderLedger(o.orderRef, o.distributorId).subscribe({
-    next: ({ entries }) => printVoucher(distributorOrderInvoice(o, entries, to, company)),
-    error: (err) => toast.error(errorText(err)),
-  });
-}

@@ -195,13 +195,17 @@ ${legal()}`;
  * PDF) and Close. Esc or a click outside closes it. Every "Voucher" button of the app opens this.
  */
 export function printVoucher(v: Voucher) {
-  const html = voucherHtml(v);
+  showPrintPage(v.title, v.ref, voucherHtml(v));
+}
+
+/** the same pop-up for a page with its own layout (the distributor invoice) */
+export function showPrintPage(title: string, ref: string, html: string) {
   const dlg = document.createElement('dialog');
   dlg.className = 'voucher-dialog';
-  dlg.setAttribute('aria-label', `${v.title} ${v.ref}`);
+  dlg.setAttribute('aria-label', `${title} ${ref}`);
   const head = document.createElement('header');
   const h = document.createElement('h2');
-  h.textContent = `${v.title} · ${v.ref}`;
+  h.textContent = `${title} · ${ref}`;
   const actions = document.createElement('div');
   const button = (label: string, primary: boolean, run: () => void) => {
     const b = document.createElement('button');
@@ -216,7 +220,7 @@ export function printVoucher(v: Voucher) {
   actions.append(button('Download PDF', true, () => downloadVoucher(html)), button('Close', false, () => dlg.close()));
   head.append(h, actions);
   const frame = document.createElement('iframe');
-  frame.title = `${v.title} ${v.ref}`;
+  frame.title = `${title} ${ref}`;
   frame.srcdoc = html;
   dlg.append(head, frame);
   dlg.addEventListener('close', () => dlg.remove());

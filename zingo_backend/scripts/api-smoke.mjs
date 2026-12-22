@@ -2303,6 +2303,15 @@ const rOpen = rMine.find((o) => o.receivedContainers === 0 && o.state !== 'Cance
 ok('a received order has no Zen Foods invoice yet and falls due from the receipt', !!rOrder && rOrder.invoiceRef === null && rOrder.invoiceAsked === false
   && rOrder.dueDate === new Date(Date.parse(`${rOrder.receivedDate}T00:00:00Z`) + rOrder.creditDays * 86_400_000).toISOString().slice(0, 10), JSON.stringify(rOrder));
 const rRef = encodeURIComponent(rOrder?.orderRef ?? 'none');
+// the invoice prints one row per product: the rows must add up to what the order comes to
+const rSum = (o, f) => (o.lines ?? []).reduce((n, l) => n + f(l), 0);
+ok('every order lists its products with values that add up to the order', rAll.every((o) => Array.isArray(o.lines)
+  && (o.state === 'Cancelled' || o.lines.length > 0)
+  && Math.abs(rSum(o, (l) => l.receivedGross - l.credit) - o.receivedValue) < 0.05
+  && rSum(o, (l) => l.receivedContainers) === o.receivedContainers
+  && (o.receivedContainers > 0 || o.state === 'Cancelled' || Math.abs(rSum(o, (l) => l.orderedValue) - o.orderedValue) < 0.05)),
+  JSON.stringify(rAll.map((o) => [o.orderRef, o.receivedValue, o.orderedValue, o.lines])).slice(0, 400));
+ok('the lines carry no manufacturer price', rMine.every((o) => o.lines.every((l) => !Object.keys(l).some((k) => /cost|manufacturer|maker/i.test(k)))));
 if (rOpen) ok('an order whose goods have not arrived cannot be asked for an invoice -> 400', (await call(T.dist, 'POST', `/distributor-orders/money/${encodeURIComponent(rOpen.orderRef)}/ask-invoice`)).status === 400);
 const rAsk = await call(T.dist, 'POST', `/distributor-orders/money/${rRef}/ask-invoice`);
 ok('the distributor asks for the invoice', rAsk.status === 201 && rAsk.json?.invoiceAsked === true, JSON.stringify(rAsk.json).slice(0, 200));

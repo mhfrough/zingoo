@@ -20,12 +20,29 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 
 export interface OrderUser { name: string; role: string; distributorId?: string | null }
 
+/** one product of an order as the invoice prints it: containers, and their value at the distributor's price */
+export interface OrderLine {
+  name: string;
+  sku: string;
+  /** retail price tier in PKR (10 or 20) and the packet size, printed under the name */
+  pack: number;
+  packetSize: string | null;
+  containers: number;
+  receivedContainers: number;
+  orderedValue: number;
+  /** the received goods before the credit, and the credit for goods that arrived damaged */
+  receivedGross: number;
+  credit: number;
+}
+
 /** one distributor order (DO- number, or the production order number of a single order) and its money */
 export interface OrderMoney {
   orderRef: string;
   distributorId: string;
   date: string;
   products: string[];
+  /** one line per product ordered (cancelled ones only when goods of them arrived) */
+  lines: OrderLine[];
   containers: number;
   receivedContainers: number;
   /** the goods ordered and the goods received, at the distributor's price */
@@ -95,10 +112,10 @@ export class DistOrderMoneyService {
     const d = await em.findOne(Distributor, { where: { id: distributorId } });
     if (!d) throw new NotFoundException('Distributor not found');
     const rows: {
-      ref: string; date: string; status: string; sku: string; name: string; containers: number; packets: number; rate: number;
+      ref: string; date: string; status: string; sku: string; name: string; pack: number; packetSize: string | null; containers: number; packets: number; rate: number;
       receivedContainers: number; receivedPackets: number; receivedDate: string | null; creditedPackets: number;
     }[] = await em.query(
-      `SELECT COALESCE(o."groupRef", o."refNo") AS ref, o.date::text AS date, o.status, p.sku, p.name,
+      `SELECT COALESCE(o."groupRef", o."refNo") AS ref, o.date::text AS date, o.status, p.sku, p.name, p.pack, p."packetSize",
               o.containers, o.containers * o."bundlesPerContainer" * o."packetsPerBundle" AS packets,
               COALESCE(o."distRate", r.rate, p.rate)::float8 AS rate,
               COALESCE(SUM(s."receivedContainers") FILTER (WHERE s.status = 'Received'), 0)::int AS "receivedContainers",
@@ -140,6 +157,15 @@ export class DistOrderMoneyService {
             : live.every((l) => l.status === 'Sent') ? 'Acceptance pending' : 'In production';
       out.push({
         orderRef: ref, distributorId, date: lines.map((l) => l.date).sort()[0], products: [...new Set(lines.map((l) => `${l.name} · ${l.sku}`))],
+        lines: lines.filter((l) => l.status !== 'Cancelled' || Number(l.receivedContainers) > 0).map((l) => {
+          const receivedGross = round2(Number(l.receivedPackets) * Number(l.rate));
+          return {
+            name: l.name, sku: l.sku, pack: Number(l.pack), packetSize: l.packetSize,
+            containers: Number(l.containers), receivedContainers: Number(l.receivedContainers),
+            orderedValue: round2(Number(l.packets) * Number(l.rate)), receivedGross,
+            credit: round2(Math.min(receivedGross, Number(l.creditedPackets) * Number(l.rate))),
+          };
+        }),
         containers, receivedContainers, orderedValue, receivedValue, amount, paid, balance,
         receivedDate, creditDays, dueDate, daysSince: from ? daysBetween(from, today()) : null,
         daysLeft: dueDate ? daysBetween(today(), dueDate) : null,

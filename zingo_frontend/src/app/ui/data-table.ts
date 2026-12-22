@@ -140,7 +140,7 @@ export function pageList(current: number, total: number): (number | '…')[] {
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, Tag, Btn, EmptyState, SearchBox, Skeleton, Select],
-  host: { '(document:click)': 'closeMenus($event)', '(keydown.escape)': 'closeMenus()' },
+  host: { '(document:click)': 'closeMenus($event)', '(keydown.escape)': 'closeMenus()', '[attr.data-none]': 'none() ? "" : null' },
   template: `
     <div class="dt">
       @if (searchable() || filterDefs().length) {
@@ -437,6 +437,10 @@ export class DataTable<T> {
   readonly actions = input<(row: T) => RowAction[]>();
   /** column id -> text shown in the footer row */
   readonly totals = input<Record<string, string | undefined>>();
+  /** the page filters the rows itself (status chips): the number before that filter, so a filtered-out list is not "empty" */
+  readonly known = input<number>();
+  /** nothing to show at all (not loading, no error, not a search without matches); `.stack[data-empty-last]` moves it down */
+  protected none = computed(() => !this.loading() && !this.error() && !this.serverMode() && !(this.known() ?? this.rows().length));
   /** show skeleton rows */
   readonly loading = input(false);
   /** show an error state with a retry button */

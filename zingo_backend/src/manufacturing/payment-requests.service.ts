@@ -69,6 +69,7 @@ export class PaymentRequestsService {
     });
     const requests = await this.list(user, scope);
     const credited = await this.creditsByOrder(em, orders.map((o) => o.id));
+    const held = await this.heldByOrder(em, orders.map((o) => o.id));
     const rows = orders.map((o) => {
       // dispatched: the ready containers are what is owed (more or fewer than ordered)
       const value = round2((o.readyContainers ?? o.containers) * o.bundlesPerContainer * o.packetsPerBundle * Number(o.rate));
@@ -76,10 +77,13 @@ export class PaymentRequestsService {
       const mine = requests.filter((r) => r.orderId === o.id && r.status === 'Submitted');
       const sum = (list: ShapedRequest[], f: (r: ShapedRequest) => number) => round2(list.reduce((n, r) => n + f(r), 0));
       const paid = sum(mine, (r) => r.paid);
+      const requested = sum(mine, (r) => r.amount);
       return {
         orderId: o.id, refNo: o.refNo, status: o.status, sku: o.product.sku, manufacturer: o.manufacturer.name,
         value, advancePct: Number(o.advancePct), advance,
-        requested: sum(mine, (r) => r.amount),
+        requested,
+        /** what the manufacturer can still invoice: credited goods are not owed, goods on an open claim are held back */
+        toInvoice: round2(Math.max(0, value - (credited[o.id] ?? 0) - (held[o.id] ?? 0) - requested)),
         advanceRequested: sum(mine.filter((r) => r.kind === 'Advance'), (r) => r.amount),
         approved: sum(mine.filter((r) => r.approved), (r) => r.amount),
         paid,
@@ -335,6 +339,14 @@ export class PaymentRequestsService {
     if (!orderIds.length) return {};
     const rows: { orderId: string; v: number }[] = await em.query(
       `SELECT "orderId", SUM(value)::float8 AS v FROM delivery_claims WHERE status = 'Accepted' AND resolution = 'Credit' AND "orderId" = ANY($1) GROUP BY "orderId"`, [orderIds]);
+    return Object.fromEntries(rows.map((r) => [r.orderId, round2(Number(r.v))]));
+  }
+
+  /** value held back by claims still open (pending or on hold) per production order, PKR */
+  private async heldByOrder(em: EntityManager, orderIds: string[]): Promise<Record<string, number>> {
+    if (!orderIds.length) return {};
+    const rows: { orderId: string; v: number }[] = await em.query(
+      `SELECT "orderId", SUM(value)::float8 AS v FROM delivery_claims WHERE status IN ('Pending', 'Hold') AND "orderId" = ANY($1) GROUP BY "orderId"`, [orderIds]);
     return Object.fromEntries(rows.map((r) => [r.orderId, round2(Number(r.v))]));
   }
 

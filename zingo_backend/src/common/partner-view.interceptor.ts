@@ -53,6 +53,8 @@ function forDistributor(v: unknown, key = ''): unknown {
     delete o['advancePct'];
     delete o['advanceAmount'];
     delete o['value'];
+    delete o['payValue'];
+    delete o['payAdvance'];
   }
   if (isShipmentRow(o)) {
     // the goods the distributor holds, valued at its own price instead of the manufacturer's

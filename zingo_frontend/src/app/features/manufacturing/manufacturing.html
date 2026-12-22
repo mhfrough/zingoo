@@ -31,7 +31,7 @@
     </ng-template>
 
     <ng-template appTabPanel="orders">
-      <div class="stack">
+      <div class="stack" data-empty-last>
         <app-orders-panel mode="company" [orders]="productionOrders.value() ?? []" [loading]="productionOrders.isLoading()"
           [error]="productionOrders.error() ? 'The server did not answer.' : null" [products]="products.value() ?? []"
           [manufacturers]="manufacturers.value() ?? []" [distributors]="distributors.value() ?? []" [stages]="stages()"
@@ -61,7 +61,7 @@
     </ng-template>
 
     <ng-template appTabPanel="warehouse">
-      <div class="stack">
+      <div class="stack" data-empty-last>
         <div class="notice">
           <span>
             <strong>Warehouse batches.</strong> The earlier flow, still used for export stock: create a batch, enter the actual bundles

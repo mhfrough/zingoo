@@ -100,7 +100,7 @@ export class DistOrderMoneyService {
     }[] = await em.query(
       `SELECT COALESCE(o."groupRef", o."refNo") AS ref, o.date::text AS date, o.status, p.sku, p.name,
               o.containers, o.containers * o."bundlesPerContainer" * o."packetsPerBundle" AS packets,
-              COALESCE(r.rate, p.rate)::float8 AS rate,
+              COALESCE(o."distRate", r.rate, p.rate)::float8 AS rate,
               COALESCE(SUM(s."receivedContainers") FILTER (WHERE s.status = 'Received'), 0)::int AS "receivedContainers",
               COALESCE(SUM(s."receivedContainers" * s."bundlesPerContainer" * s."packetsPerBundle") FILTER (WHERE s.status = 'Received'), 0)::float8 AS "receivedPackets",
               MIN(s."receivedDate") FILTER (WHERE s.status = 'Received')::text AS "receivedDate",

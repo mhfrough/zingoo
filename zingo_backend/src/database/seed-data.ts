@@ -141,7 +141,7 @@ export const PARITY = {
   openReceivables: 55600,
   capitalRaised: 2000000,
   capitalTarget: 8000000,
-  alerts: 5,
+  alerts: 4,
   pendingApprovals: 2,
   orderValues: { 'SO-201': 29700, 'SO-202': 18900, 'SO-203': 21600 },
 };

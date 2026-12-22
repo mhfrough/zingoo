@@ -100,10 +100,13 @@ export class OrderInvoiceForm extends FormModal {
     if (!d) return 0;
     const live = d.invoices.filter((i) => i.status === 'Submitted');
     const asked = live.reduce((n, i) => n + i.amount, 0);
-    const valueLeft = Math.max(0, (d.order.value ?? 0) - asked);
+    // credited goods are not owed, goods on an open claim are held back
+    const offClaims = d.claims.filter((c) => d.shipments.find((x) => x.id === c.shipmentId)?.orderId === d.order.id && (c.status === 'Pending' || c.status === 'Hold' || (c.status === 'Accepted' && c.resolution === 'Credit')))
+      .reduce((n, c) => n + (c.value ?? 0), 0);
+    const valueLeft = Math.max(0, (d.order.payValue ?? 0) - asked - offClaims);
     if (this.value().kind === 'Balance') return valueLeft;
     const advAsked = live.filter((i) => i.kind === 'Advance').reduce((n, i) => n + i.amount, 0);
-    return Math.max(0, Math.min((d.order.advanceAmount ?? 0) - advAsked, valueLeft));
+    return Math.max(0, Math.min((d.order.payAdvance ?? 0) - advAsked, valueLeft));
   });
 
   protected dueHint = computed(() => {
@@ -151,7 +154,7 @@ export class OrderInvoiceForm extends FormModal {
     const d = this.detail();
     const def = this.banks().find((b) => b.isDefault) ?? this.banks()[0];
     // a ready order (or one with its advance asked already) invoices the balance; a fresh one the advance
-    const advanceOpen = (d?.order.advanceAmount ?? 0) > 0 && !d?.invoices.some((i) => i.kind === 'Advance' && i.status === 'Submitted');
+    const advanceOpen = (d?.order.payAdvance ?? 0) > 0 && !d?.invoices.some((i) => i.kind === 'Advance' && i.status === 'Submitted');
     const kind: 'Advance' | 'Balance' = !d?.ready && advanceOpen ? 'Advance' : 'Balance';
     this.file.set(null);
     this.form.reset({ kind, amount: 0, invoiceNo: '', date: today(), dueDate: today(), banks: def ? [def.account] : [], note: '' });

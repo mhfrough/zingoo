@@ -23,6 +23,7 @@ const stateTone = (r: PaymentRequest): Tone =>
 @Component({
   selector: 'app-requests-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'stack', 'data-empty-last': '' },
   imports: [Btn, DataTable, PaymentRequestForm, PayRequestForm, OrderReasonForm, Offcanvas, PaySummary],
   template: `
     <div class="card" data-flush>
@@ -48,7 +49,7 @@ const stateTone = (r: PaymentRequest): Tone =>
     <div class="card" data-flush>
       <div class="card__head">
         <div><h2>{{ mode() === 'company' ? 'What we owe manufacturers' : 'Your account with Zen Foods' }}</h2>
-          <p>Per order: value and advance, asked for, approved, paid and still to pay</p></div>
+          <p>Per order: value and advance, invoiced, approved, paid and still to pay{{ mode() === 'company' ? '' : ' to you' }}</p></div>
       </div>
       <div class="card__body">
         <app-data-table [columns]="positionColumns()" [rows]="position()?.rows ?? []" [totals]="positionTotals()" [loading]="loading()"
@@ -141,9 +142,9 @@ export class RequestsPanel {
       sub: (p) => (this.mode() === 'company' ? p.manufacturer : null) ?? (p.status === 'Cancelled' ? 'Cancelled' : null),
     },
     { id: 'value', label: 'Order value', kind: 'money', value: (p) => p.value, sub: (p) => `Advance ${p.advancePct}% · ${fmtAmount(p.advance)}` },
-    { id: 'requested', label: 'Asked for', kind: 'money', priority: 2, value: (p) => p.requested, sub: (p) => `Approved ${fmtAmount(p.approved)}` },
+    { id: 'requested', label: 'Invoiced', kind: 'money', priority: 2, value: (p) => p.requested, sub: (p) => `Approved ${fmtAmount(p.approved)}` },
     { id: 'paid', label: 'Paid', kind: 'money', value: (p) => p.paid, sub: (p) => (p.advancePaid ? `Advance ${fmtAmount(p.advancePaid)}` : null) },
-    { id: 'toPay', label: 'Still to pay', kind: 'money', value: (p) => p.toPay },
+    { id: 'toPay', label: 'Still to pay', kind: 'money', value: (p) => p.toPay, sub: (p) => (p.credited > 0 ? `after ${fmtAmount(p.credited)} damage credit` : null) },
   ]);
   protected positionTotals = computed(() => {
     const t = this.position()?.totals;

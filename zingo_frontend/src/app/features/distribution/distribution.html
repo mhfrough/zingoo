@@ -12,9 +12,9 @@
 
 <div class="stack">
   <div class="grid-auto">
-    <app-kpi label="Sales invoiced" [value]="fmtMoney(salesInvoiced())" icon="receipt" tone="accent"
+    <app-kpi label="Delivered to distributors" [value]="fmtMoney(salesInvoiced())" icon="receipt" tone="accent"
       [foot]="fmtNumber(containersSold()) + ' containers sold'" />
-    <app-kpi label="Collected" [value]="fmtMoney(salesCollected())" icon="check-circle" tone="success" foot="Paid against verified invoices" />
+    <app-kpi label="Collected" [value]="fmtMoney(salesCollected())" icon="check-circle" tone="success" foot="Paid on orders, advances included" />
     <app-kpi label="Distributors owe" [value]="fmtMoney(salesDue())" icon="clock" tone="warning"
       [foot]="overdueInvoices() ? overdueInvoices() + ' overdue' : 'Nothing overdue'" />
     <app-kpi label="Held by distributors" [value]="fmtNumber(containersHeld())" icon="boxes" tone="info"

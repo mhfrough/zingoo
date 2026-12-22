@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { Distributor, Manufacturer, Product, makerTotal } from '../catalog/catalog.entities';
@@ -15,7 +15,7 @@ import {
 import { OrderTransport, ProductionOrder, ProductionOrderEvent } from './production-orders.entities';
 import { GroupAcceptDto, GroupReasonDto, GroupStageDto } from './production-orders.dto';
 import { ProductionShipment } from './shipments.entities';
-import { expectedDate } from './order-movement';
+import { expectedDate, lockSaleRates, saleRatesOf } from './order-movement';
 import { Attachment } from '../attachments/attachment.entity';
 import { AttachmentsService } from '../attachments/attachments.service';
 
@@ -51,13 +51,18 @@ export function cleanTransport(t: OrderTransport | null | undefined): OrderTrans
 }
 
 @Injectable()
-export class ProductionOrdersService {
+export class ProductionOrdersService implements OnApplicationBootstrap {
   constructor(
     @InjectDataSource() private readonly db: DataSource,
     private readonly settings: SettingsService,
     private readonly notes: NotificationsService,
     private readonly attachments: AttachmentsService,
   ) {}
+
+  /** orders sent before the distributor's price was kept on them: fix it at today's price, once */
+  async onApplicationBootstrap() {
+    await lockSaleRates(this.db.manager);
+  }
 
   // ───────────── reads ─────────────
 
@@ -81,20 +86,8 @@ export class ProductionOrdersService {
     const moved = await this.movedMap(this.db.manager);
     const rows = await qb.getMany();
     // staff also see what the distributor pays for the goods (inflow) against the manufacturer's price (outflow)
-    const sale = this.isManufacturer(user) ? {} : await this.saleRates(this.db.manager);
+    const sale = this.isManufacturer(user) ? {} : await saleRatesOf(this.db.manager);
     return rows.map((o) => this.shape(o, moved[o.id], sale));
-  }
-
-  /** the distributor's price per packet for every distributor and SKU: its agreed rate, else the product's */
-  private async saleRates(em: EntityManager): Promise<Record<string, number>> {
-    const [agreed, products]: [{ distributorId: string; productId: string; rate: number }[], { id: string; rate: number }[]] = await Promise.all([
-      em.query(`SELECT "distributorId", "productId", rate::float8 AS rate FROM distributor_rates`),
-      em.query(`SELECT id, rate::float8 AS rate FROM products`),
-    ]);
-    return {
-      ...Object.fromEntries(products.map((p) => [`*|${p.id}`, Number(p.rate)])),
-      ...Object.fromEntries(agreed.map((a) => [`${a.distributorId}|${a.productId}`, Number(a.rate)])),
-    };
   }
 
   async findOne(user: OrderUser, id: string) {
@@ -453,6 +446,7 @@ export class ProductionOrdersService {
   private async markSent(em: EntityManager, order: ProductionOrder, user: OrderUser, tellStaff = true) {
     order.status = 'Sent';
     await em.save(order);
+    await lockSaleRates(em, order.id);
     await this.event(em, order.id, user, 'Sent to manufacturer', null);
     const o = order.product && order.manufacturer ? order : await this.load(em, order.id);
     await this.notes.send(em, user,
@@ -590,15 +584,20 @@ export class ProductionOrdersService {
     const bundles = o.containers * o.bundlesPerContainer;
     const packets = bundles * o.packetsPerBundle;
     const value = round2(packets * Number(o.rate));
-    const saleRate = sale && o.distributorId ? sale[`${o.distributorId}|${o.productId}`] ?? sale[`*|${o.productId}`] ?? null : null;
+    // what is paid for: the containers made ready once dispatched (more or fewer than ordered), else those ordered
+    const payPackets = (o.readyContainers ?? o.containers) * o.bundlesPerContainer * o.packetsPerBundle;
+    const payValue = round2(payPackets * Number(o.rate));
+    const saleRate = sale && o.distributorId ? sale[o.id] ?? null : null;
     return {
       ...o,
       // inflow (what the distributor pays) and the margin over the manufacturer's price; staff only
-      ...(saleRate !== null ? { saleRate, saleValue: round2(packets * saleRate), margin: round2(packets * saleRate - value) } : {}),
+      ...(saleRate !== null ? { saleRate, saleValue: round2(payPackets * saleRate), margin: round2(payPackets * saleRate - payValue) } : {}),
       bundles,
       packets,
       value,
       advanceAmount: round2((value * Number(o.advancePct)) / 100),
+      payValue,
+      payAdvance: round2((payValue * Number(o.advancePct)) / 100),
       shippedContainers: moved?.shipped ?? 0,
       receivedContainers: moved?.received ?? 0,
       // late: past its date and not everything arrived yet

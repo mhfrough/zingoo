@@ -15,6 +15,8 @@ import { DistOrderMoneyService } from '../manufacturing/dist-order-money.service
 import { SettingsService } from '../setup/setup.service';
 import { PortalRequest } from '../portal/portal.entities';
 import { movementOf } from '../manufacturing/order-movement';
+import { ProductionOrder } from '../manufacturing/production-orders.entities';
+const amt = (n: number | string) => Number(n).toLocaleString('en-US');
 
 /** Period filter: 'all' or 'YYYY-MM'. */
 type Period = string;
@@ -263,14 +265,18 @@ export class ReportsService {
 
   async stock() {
     const [products, stock, s] = await Promise.all([
-      this.db.query(`SELECT id, sku, name, pack, "packsPerCarton", active FROM products ORDER BY sku`),
+      // kept: goods that went into the warehouse at least once; the others go straight to distributors and never run low there
+      this.db.query(`SELECT p.id, p.sku, p.name, p.pack, p."packsPerCarton", p.active,
+          (EXISTS (SELECT 1 FROM production_batches b WHERE b."productId" = p.id AND b.status = 'Released')
+            OR EXISTS (SELECT 1 FROM production_shipments s WHERE s."productId" = p.id AND s.destination = 'Warehouse' AND s.status = 'Received')) AS kept
+        FROM products p ORDER BY p.sku`),
       this.stockSvc.stockByProduct(),
       this.settings.get(),
     ]);
     return products.map((p: any) => {
       const cartons = stock[p.id] ?? 0;
       const packs = cartons * (p.packsPerCarton || s.packsPerCarton);
-      return { productId: p.id, sku: p.sku, name: p.name, pack: p.pack, cartons, packs, low: cartons < s.lowStockCartons, active: p.active };
+      return { productId: p.id, sku: p.sku, name: p.name, pack: p.pack, cartons, packs, low: cartons < s.lowStockCartons, kept: p.kept, active: p.active };
     });
   }
 
@@ -402,33 +408,33 @@ export class ReportsService {
     return [
       ...docs.filter((d) => d.needsApproval && !d.approved).map((d) => ({
         kind: 'approval', page: 'accounting', title: `Accounting expense approval · ${d.category}`,
-        text: `PKR ${d.amount} for ${d.party} · ${d.signatures.length}/${d.requiredSignatures} approvals`,
+        text: `PKR ${amt(d.amount)} for ${d.party} · ${d.signatures.length}/${d.requiredSignatures} approvals`,
       })),
       ...entries.filter((f) => f.needsApproval && !f.approved).map((f) => ({
         kind: 'approval', page: 'finance', title: `Approval required · ${f.category}`,
-        text: `PKR ${f.amount} for ${f.party} · ${f.signatures.length}/${f.requiredSignatures} approvals`,
+        text: `PKR ${amt(f.amount)} for ${f.party} · ${f.signatures.length}/${f.requiredSignatures} approvals`,
       })),
       // manufacturer payment requests: waiting for signatures, or approved and not yet paid
       ...prs.filter((r) => r.status === 'Submitted' && !r.approved).map((r) => ({
         kind: 'approval', page: 'manufacturing', title: `Manufacturer payment request · ${r.refNo}`,
-        text: `PKR ${r.amount} ${r.kind.toLowerCase()} for ${r.manufacturer.name} (${r.order.refNo}) · ${r.signatures.length}/${r.requiredSignatures} approvals`,
+        text: `PKR ${amt(r.amount)} ${r.kind.toLowerCase()} for ${r.manufacturer.name} (${r.order.refNo}) · ${r.signatures.length}/${r.requiredSignatures} approvals`,
       })),
       ...prs.filter((r) => r.approved && r.due > 0).map((r) => ({
         kind: 'payment', page: 'manufacturing', title: `Approved, not paid · ${r.refNo}`,
-        text: `PKR ${r.due} to ${r.manufacturer.name} · ${r.bank.bank} ${r.bank.account}`,
+        text: `PKR ${amt(r.due)} to ${r.manufacturer.name} · ${r.bank.bank} ${r.bank.account}`,
       })),
       ...entries.filter((f) => f.type === 'Capital Injection' && f.chequeStatus === 'Pending').map((f) => ({
         kind: 'cheque', page: 'finance', title: `Cheque awaiting clearance · ${f.party}`,
-        text: `PKR ${f.amount} · cheque ${f.chequeNo} · clears ${f.clearanceDate}`,
+        text: `PKR ${amt(f.amount)} · cheque ${f.chequeNo} · clears ${f.clearanceDate}`,
       })),
       // a loan or advance that is fully paid back no longer needs a reminder
       ...entries.filter((f) => f.type === 'Capital Injection' && f.cleared && f.expectedReturnDate && returnDue(f.expectedReturnDate) && (!f.liability || f.outstanding > 0)).map((f) => ({
         kind: 'return', page: 'finance', title: f.direction === 'out' ? `Advance due back · ${f.party}` : `Investor return due · ${f.party}`,
         text: f.liability
-          ? `PKR ${f.outstanding} still outstanding of PKR ${f.amount} · due ${f.expectedReturnDate}`
-          : `PKR ${f.amount} invested ${f.date} · expected back ${f.expectedReturnDate}`,
+          ? `PKR ${amt(f.outstanding)} still outstanding of PKR ${amt(f.amount)} · due ${f.expectedReturnDate}`
+          : `PKR ${amt(f.amount)} invested ${f.date} · expected back ${f.expectedReturnDate}`,
       })),
-      ...stock.filter((p: any) => p.active && p.low).map((p: any) => ({
+      ...stock.filter((p: any) => p.active && p.low && (p.kept || s.salesOrdersEnabled)).map((p: any) => ({
         kind: 'stock', page: 'manufacturing', title: `Low stock · ${p.sku}`,
         text: `${p.cartons} bundles available · replenish below ${s.lowStockCartons}`,
       })),
@@ -439,11 +445,11 @@ export class ReportsService {
       // distributor sales invoices: to verify, and overdue
       ...dis.filter((i) => i.status === 'Submitted').map((i) => ({
         kind: 'invoice', page: 'distribution', title: `Sales invoice to verify · ${i.refNo}`,
-        text: `${i.distributor.name}: ${i.containers} container${i.containers > 1 ? 's' : ''} sold · PKR ${i.amount}`,
+        text: `${i.distributor.name}: ${i.containers} container${i.containers > 1 ? 's' : ''} sold · PKR ${amt(i.amount)}`,
       })),
       ...dis.filter((i) => i.overdue).map((i) => ({
         kind: 'receivable', page: 'distribution', title: `Overdue · ${i.refNo}`,
-        text: `${i.distributor.name} owes PKR ${i.due} · due ${i.dueDate}`,
+        text: `${i.distributor.name} owes PKR ${amt(i.due)} · due ${i.dueDate}`,
       })),
       // shipments on the road, and distributor stock past its sell-by date
       ...shs.filter((s) => s.status === 'In transit').map((s) => ({
@@ -542,26 +548,86 @@ export class ReportsService {
     };
   }
 
+  // ───────────── the business in one line ─────────────
+
+  /**
+   * Gross and net profit as the business counts them (client, 2026-12-21): what distributors are charged for the goods
+   * they received, less what the manufacturers are owed for those same goods, less the booked expenses.
+   *
+   * The ledger books a distributor sale only when the distributor reports it sold (consignment), so its own profit
+   * stays 0 long after an order was delivered and paid. Here those sales are taken out of the ledger figure and the
+   * delivered orders put in their place, so the same goods are never counted twice; exports, other income and the
+   * earlier warehouse sales stay as the ledger has them.
+   */
+  async trade() {
+    const q = (sql: string) => this.db.query(sql) as Promise<any[]>;
+    const [ids, [goods], [credit], [open], [booked], [moved], ledger] = await Promise.all([
+      q(`SELECT DISTINCT "distributorId" AS id FROM production_orders WHERE "distributorId" IS NOT NULL AND status NOT IN ('Draft', 'Rejected')`),
+      q(`SELECT COALESCE(SUM("receivedContainers" * "bundlesPerContainer" * "packetsPerBundle" * rate), 0)::float8 AS v
+           FROM production_shipments WHERE status = 'Received' AND destination = 'Distributor'`),
+      // goods the manufacturer credited: neither the distributor nor Zen Foods pays for them
+      q(`SELECT COALESCE(SUM(value), 0)::float8 AS v FROM delivery_claims WHERE status = 'Accepted' AND resolution = 'Credit'`),
+      // accepted orders: the containers still to arrive, at both prices
+      q(`SELECT COALESCE(SUM(x.n * (x.sale - x.rate)), 0)::float8 AS profit FROM (
+           SELECT GREATEST(0, COALESCE(o."readyContainers", o.containers)
+                    - COALESCE((SELECT SUM(COALESCE(s."receivedContainers", 0)) FROM production_shipments s WHERE s."orderId" = o.id AND s.status = 'Received'), 0))
+                    * o."bundlesPerContainer" * o."packetsPerBundle" AS n, o.rate, COALESCE(o."distRate", r.rate, p.rate) AS sale
+             FROM production_orders o JOIN products p ON p.id = o."productId"
+             LEFT JOIN distributor_rates r ON r."distributorId" = o."distributorId" AND r."productId" = o."productId"
+            WHERE o.status = 'Accepted' AND o."distributorId" IS NOT NULL) x`),
+      q(`SELECT COALESCE(SUM(l.credit - l.debit), 0)::float8 AS v FROM ledger_entries l JOIN accounts a ON a.code = l."accountCode"
+           WHERE l."refType" = 'DIST_INVOICE' AND a.type IN ('Revenue', 'COGS')`),
+      q(`SELECT COALESCE(SUM(l.debit - l.credit) FILTER (WHERE l."refType" IN ('DIST_ORDER_PAY', 'DIST_RECEIPT', 'COLLECTION', 'REMITTANCE')), 0)::float8 AS "in",
+                COALESCE(SUM(l.credit - l.debit) FILTER (WHERE l."refType" IN ('MFR_REQ_PAY', 'MFR_PAYMENT')), 0)::float8 AS "out"
+           FROM ledger_entries l JOIN accounts a ON a.code = l."accountCode" WHERE a.name = 'Cash & Bank'`),
+      this.incomeStatement('all'),
+    ]);
+    const orders = (await Promise.all(ids.map((d) => this.orderMoney.ordersOf(this.db.manager, d.id)))).flat();
+    const distributorAmount = round2(orders.reduce((n, o) => n + o.receivedValue, 0));
+    const manufacturerAmount = round2(Number(goods.v) - Number(credit.v));
+    const margin = round2(distributorAmount - manufacturerAmount);
+    const otherProfit = round2(ledger.grossProfit - Number(booked.v));
+    const grossProfit = round2(margin + otherProfit);
+    return {
+      /** goods delivered to distributors: at their price, and at the manufacturers' price */
+      distributorAmount, manufacturerAmount, margin,
+      /** exports, other income and the earlier warehouse sales, from the ledger */
+      otherProfit,
+      grossProfit, expenses: ledger.operatingExpenses, netProfit: round2(grossProfit - ledger.operatingExpenses),
+      /** margin still to come on accepted orders whose goods have not arrived */
+      expectedProfit: round2(Number(open.profit)),
+      /** cash: collected from distributors, paid to manufacturers */
+      receivedFromDistributors: round2(Number(moved.in)), paidToManufacturers: round2(Number(moved.out)),
+    };
+  }
+
   // ───────────── dashboard ─────────────
 
   async dashboard() {
-    const [cash, ar, ap, profit, stock, alerts, orders, s, capital] = await Promise.all([
+    const [cash, ar, ap, trade, stock, alerts, s, capital, owed, position] = await Promise.all([
       this.accountNet('Cash & Bank'),
       this.accountNet('Accounts Receivable'),
       this.accountNet('Accounts Payable'),
-      this.incomeStatement('all'),
+      this.trade(),
       this.stock(),
       this.alerts(),
-      this.orders.list(),
       this.settings.get(),
       this.db.query(`SELECT COALESCE(SUM(amount), 0)::float8 AS total FROM finance_entries WHERE type = 'Capital Injection' AND direction = 'in' AND "chequeStatus" IN ('', 'Cleared')`),
+      this.receivables(),
+      this.paymentRequests.position({ id: '', name: 'system', role: 'Admin' }),
     ]);
+    const open = position.rows.filter((r) => r.toPay > 0.01);
     return {
       cash,
       stockCartons: stock.reduce((n: number, p: any) => n + p.cartons, 0),
       stockPacks: stock.reduce((n: number, p: any) => n + p.packs, 0),
-      netProfit: profit.netProfit,
+      netProfit: trade.netProfit,
+      trade,
       openReceivables: ar,
+      /** everything customers owe: the ledger's receivables plus goods received on orders and not yet paid */
+      owedToUs: owed.total,
+      /** accepted orders with money still to pay to the manufacturer (the latest ones), and the totals of all of them */
+      manufacturers: { rows: open.slice(0, 8), open: open.length, totals: position.totals },
       payables: round2(-ap),
       capitalRaised: round2(capital[0].total),
       capitalTarget: s.capitalTarget,
@@ -572,20 +638,49 @@ export class ReportsService {
     };
   }
 
-  /** the latest distributor orders with their production order, how far it is and whether it was shipped / received */
+  /**
+   * The latest distributor orders and where each stands with its manufacturer: the requests distributors placed, and the
+   * orders Zen Foods sent to a manufacturer for a distributor without a request.
+   */
   private async latestOrders() {
-    const rows = await this.db.manager.find(PortalRequest, {
-      relations: ['distributor', 'product', 'productionOrder', 'productionOrder.manufacturer'], order: { createdAt: 'DESC' }, take: 8,
-    });
-    const moved = await movementOf(this.db.manager, rows.map((r) => r.productionOrderId ?? ''));
-    return rows.map((r) => ({
+    const [requests, direct] = await Promise.all([
+      this.db.manager.find(PortalRequest, {
+        relations: ['distributor', 'product', 'productionOrder', 'productionOrder.manufacturer'], order: { createdAt: 'DESC' }, take: 8,
+      }),
+      this.db.manager.createQueryBuilder(ProductionOrder, 'o')
+        .innerJoinAndSelect('o.distributor', 'd').innerJoinAndSelect('o.product', 'p').innerJoinAndSelect('o.manufacturer', 'm')
+        .where(`o.status <> 'Draft'`)
+        .andWhere((q) => `NOT EXISTS ${q.subQuery().select('1').from(PortalRequest, 'r').where('r."productionOrderId" = o.id').getQuery()}`)
+        .orderBy('o.createdAt', 'DESC').take(8).getMany(),
+    ]);
+    const rows = [
+      ...requests.map((r) => ({
         id: r.id, refNo: r.refNo, date: r.date, createdAt: r.createdAt, updatedAt: r.updatedAt, distributor: r.distributor.name,
-        sku: r.product.sku, name: r.product.name, cartons: r.cartons, status: r.status, reviewNote: r.reviewNote,
-        productionOrder: r.productionOrder ? {
-          refNo: r.productionOrder.refNo, status: r.productionOrder.status, stage: r.productionOrder.stage,
-          readyDate: r.productionOrder.readyDate, manufacturer: r.productionOrder.manufacturer.name, containers: r.productionOrder.containers,
-          shipped: moved[r.productionOrder.id]?.shipped ?? 0, received: moved[r.productionOrder.id]?.received ?? 0,
-        } : null,
-      }));
+        sku: r.product.sku, name: r.product.name, cartons: r.cartons, status: r.status as string, reviewNote: r.reviewNote, mo: r.productionOrder ?? null,
+      })),
+      ...direct.map((o) => ({
+        id: o.id, refNo: o.groupRef ?? o.refNo, date: o.date, createdAt: o.createdAt, updatedAt: o.updatedAt, distributor: o.distributor!.name,
+        sku: o.product.sku, name: o.product.name, cartons: o.containers * o.bundlesPerContainer, status: o.status as string, reviewNote: null, mo: o,
+      })),
+    ].sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime()).slice(0, 8);
+    const moIds = rows.map((r) => r.mo?.id).filter((x): x is string => !!x);
+    const moved = await movementOf(this.db.manager, moIds);
+    // both sides of the money on each: the distributor's price, the manufacturer's price and its invoices
+    const money: { id: string; sale: number; cost: number; invoiced: number; paid: number }[] = moIds.length ? await this.db.query(
+      `SELECT o.id, (x.n * COALESCE(o."distRate", d.rate, p.rate))::float8 AS sale, (x.n * o.rate)::float8 AS cost,
+              COALESCE((SELECT SUM(r.amount) FROM mfr_payment_requests r WHERE r."orderId" = o.id AND r.status = 'Submitted'), 0)::float8 AS invoiced,
+              COALESCE((SELECT SUM(y.amount) FROM mfr_request_payments y JOIN mfr_payment_requests r ON r.id = y."requestId" WHERE r."orderId" = o.id), 0)::float8 AS paid
+         FROM production_orders o JOIN products p ON p.id = o."productId"
+         LEFT JOIN distributor_rates d ON d."distributorId" = o."distributorId" AND d."productId" = o."productId"
+         CROSS JOIN LATERAL (SELECT COALESCE(o."readyContainers", o.containers) * o."bundlesPerContainer" * o."packetsPerBundle" AS n) x
+        WHERE o.id = ANY($1) AND o.status NOT IN ('Rejected', 'Cancelled')`, [moIds]) : [];
+    const moneyOf = new Map(money.map((m) => [m.id, { sale: round2(m.sale), cost: round2(m.cost), invoiced: round2(m.invoiced), paid: round2(m.paid) }]));
+    return rows.map(({ mo, ...r }) => ({
+      ...r,
+      productionOrder: mo ? {
+        refNo: mo.refNo, status: mo.status, stage: mo.stage, readyDate: mo.readyDate, manufacturer: mo.manufacturer.name, containers: mo.containers,
+        shipped: moved[mo.id]?.shipped ?? 0, received: moved[mo.id]?.received ?? 0, money: moneyOf.get(mo.id) ?? null,
+      } : null,
+    }));
   }
 }

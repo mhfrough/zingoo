@@ -35,13 +35,47 @@
 
   <div class="grid-auto">
     <app-kpi label="Cash available" [value]="d() ? money(d()!.cash) : '...'" icon="wallet" tone="success"
-      foot="Capital + receipts - cash disbursements" />
-    <app-kpi label="Warehouse stock" [value]="d() ? number(d()!.stockCartons) + ' bundles' : '...'" icon="boxes" tone="info"
-      [foot]="d() ? number(d()!.stockPacks) + ' finished packs' : ''" />
-    <app-kpi label="Net profit after expenses" [value]="d() ? money(d()!.netProfit) : '...'" icon="trending-up"
-      [tone]="d() && d()!.netProfit < 0 ? 'danger' : 'success'" foot="Revenue - COGS - booked expenses" />
-    <app-kpi label="Open receivables" [value]="d() ? money(d()!.openReceivables) : '...'" icon="clock" tone="warning"
-      [foot]="d() ? number(d()!.pendingApprovals) + ' pending spending approvals' : ''" />
+      foot="Investment + received - paid out" />
+    <app-kpi label="Gross profit" [value]="d() ? money(d()!.trade.grossProfit) : '...'" icon="scale"
+      [tone]="d() && d()!.trade.grossProfit < 0 ? 'danger' : 'success'" [foot]="grossFoot()" />
+    <app-kpi label="Net profit" [value]="d() ? money(d()!.trade.netProfit) : '...'" icon="trending-up"
+      [tone]="d() && d()!.trade.netProfit < 0 ? 'danger' : 'success'"
+      [foot]="d() ? 'Gross profit - expenses ' + money(d()!.trade.expenses) : ''" />
+    <app-kpi label="Received from distributors" [value]="d() ? money(d()!.trade.receivedFromDistributors) : '...'" icon="banknote" tone="info"
+      [foot]="d() ? 'They still owe ' + money(d()!.owedToUs) : ''" />
+    <app-kpi label="Paid to manufacturers" [value]="d() ? money(d()!.trade.paidToManufacturers) : '...'" icon="factory" tone="warning"
+      [foot]="d() ? 'We still have to pay ' + money(d()!.manufacturers.totals.toPay) : ''" />
+  </div>
+
+  <div class="card">
+    <div class="card__head">
+      <div><h2>Operational attention</h2><p>{{ d()?.alerts?.length ?? 0 }} active alerts across the business · {{ d()?.pendingApprovals ?? 0 }} approvals pending</p></div>
+      <app-tag [tone]="d()?.alerts?.length ? 'warning' : 'success'">{{ d()?.alerts?.length ?? 0 }} alerts</app-tag>
+    </div>
+    @if (alerts().length) {
+      <ul class="alerts">
+        @for (a of alerts(); track $index) {
+          <li class="alert-row">
+            <span class="alert-row__icon"><app-icon [name]="alertIcon(a)" [size]="16" /></span>
+            <span class="alert-row__text"><strong>{{ a.title }}</strong>{{ a.text }}</span>
+            <a appBtn variant="ghost" size="sm" icon="arrow-right" [routerLink]="'/admin/' + a.page">Open</a>
+          </li>
+        }
+      </ul>
+    } @else {
+      <app-empty-state icon="check-circle" title="All caught up" text="No operational alerts right now." />
+    }
+  </div>
+
+  <div class="card" data-flush>
+    <div class="card__head">
+      <div><h2>Latest distributor orders</h2><p>What the distributor pays, what the manufacturer invoiced, and where each order stands</p></div>
+      <a appBtn size="sm" icon="arrow-right" routerLink="/admin/partner-portal">Open the approval desk</a>
+    </div>
+    <div class="card__body">
+      <app-data-table [columns]="orderColumns" [rows]="d()?.latestOrders ?? []" [loading]="data.isLoading()"
+        [searchable]="false" emptyTitle="No orders yet" />
+    </div>
   </div>
 
   <h2>Where to work</h2>
@@ -63,30 +97,11 @@
     </a>
   </div>
 
+  <h2>The business</h2>
   <div class="two-col">
     <div class="card">
       <div class="card__head">
-        <div><h2>Operational attention</h2><p>{{ d()?.alerts?.length ?? 0 }} active alerts across the business</p></div>
-        <app-tag [tone]="d()?.alerts?.length ? 'warning' : 'success'">{{ d()?.alerts?.length ?? 0 }} alerts</app-tag>
-      </div>
-      @if (alerts().length) {
-        <ul class="alerts">
-          @for (a of alerts(); track $index) {
-            <li class="alert-row">
-              <span class="alert-row__icon"><app-icon [name]="alertIcon(a)" [size]="16" /></span>
-              <span class="alert-row__text"><strong>{{ a.title }}</strong>{{ a.text }}</span>
-              <a appBtn variant="ghost" size="sm" icon="arrow-right" [routerLink]="'/admin/' + a.page">Open</a>
-            </li>
-          }
-        </ul>
-      } @else {
-        <app-empty-state icon="check-circle" title="All caught up" text="No operational alerts right now." />
-      }
-    </div>
-
-    <div class="card">
-      <div class="card__head">
-        <div><h2>Investment overview</h2><p>Funding against the capital target</p></div>
+        <div><h2>Investment</h2><p>Funding against the capital target</p></div>
       </div>
       <div class="card__body stack">
         <div class="duo">
@@ -103,16 +118,18 @@
         <p class="muted">Approved spending updates the cash position. Spending that still needs a signature does not reduce cash.</p>
       </div>
     </div>
-  </div>
 
-  <div class="card" data-flush>
-    <div class="card__head">
-      <div><h2>Latest distributor orders</h2><p>What distributors ordered and where each order stands with its manufacturer</p></div>
-      <a appBtn size="sm" icon="arrow-right" routerLink="/admin/partner-portal">Open the approval desk</a>
-    </div>
-    <div class="card__body">
-      <app-data-table [columns]="orderColumns" [rows]="d()?.latestOrders ?? []" [loading]="data.isLoading()"
-        [searchable]="false" emptyTitle="No orders yet" />
+    <div class="card" data-flush>
+      <div class="card__head">
+        <div><h2>What we owe manufacturers</h2><p>Accepted orders, less what was paid on each{{ (d()?.manufacturers?.open ?? 0) > 8 ? ' · the latest 8 of ' + d()!.manufacturers.open : '' }}</p></div>
+        @if (auth.can('manufacturing')) {
+          <a appBtn size="sm" icon="arrow-right" routerLink="/admin/manufacturing" [queryParams]="{ tab: 'payments' }">Payments</a>
+        }
+      </div>
+      <div class="card__body">
+        <app-data-table keepOrder [columns]="oweColumns" [rows]="d()?.manufacturers?.rows ?? []" [totals]="oweTotals()" [loading]="data.isLoading()"
+          [searchable]="false" emptyTitle="Nothing to pay" emptyText="Every accepted order is paid." />
+      </div>
     </div>
   </div>
 

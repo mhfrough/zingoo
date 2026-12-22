@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { expectedDate, movementOf } from '../manufacturing/order-movement';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Not } from 'typeorm';
+import { DistOrderPayment } from '../manufacturing/dist-invoices.entities';
 import { Distributor, DistributorRate, Manufacturer, Product } from '../catalog/catalog.entities';
 import { round2 } from '../common/numeric.transformer';
 import { claimRef, nextRef } from '../common/ref';
@@ -125,12 +126,14 @@ export class PortalService {
     const [held] = await em.query(`SELECT COALESCE(SUM(c.amount), 0)::float8 AS v FROM collections c JOIN sales_orders o ON o.id = c."orderId" WHERE o."distributorId" = $1 AND o.status <> 'Dispatched'`, [distributorId]);
     const [credit] = await em.query(`SELECT COALESCE(SUM(refund), 0)::float8 AS v FROM credit_notes WHERE "distributorId" = $1`, [distributorId]);
     const limit = Number(d.creditLimit);
+    // goods received on its orders and not yet paid for use up the credit too
+    const onOrders = round2((await this.orderMoney.ordersOf(em, distributorId)).filter((o) => o.receivedContainers > 0).reduce((n, o) => n + o.balance, 0));
     return {
       distributor: d,
       creditLimit: limit,
       openBalance: open,
       overdue,
-      availableCredit: Math.max(0, round2(limit - open)),
+      availableCredit: Math.max(0, round2(limit - open - onOrders)),
       pendingAdvices: round2(adv.v),
       pendingAdviceCount: adv.n,
       toAcknowledge: dispatched.filter((o) => !received.has(o.id)).length,
@@ -180,11 +183,27 @@ export class PortalService {
    * The distributor's requests and what became of them. Only what the distributor may see: never the manufacturer's
    * rate, advance or the product's cost lines (Zen Foods buys from the manufacturer and sells to the distributor).
    */
+  /** the distributor's orders: those it placed itself, and those Zen Foods sent to a manufacturer for it without a request */
   async requestsOf(distributorId: string) {
-    const rows = await this.db.manager.find(PortalRequest, {
+    const placed = await this.db.manager.find(PortalRequest, {
       where: { distributorId }, relations: ['product', 'order', 'productionOrder', 'productionOrder.manufacturer'],
       order: { date: 'DESC', createdAt: 'DESC' },
     });
+    const direct = await this.db.manager.createQueryBuilder(ProductionOrder, 'o')
+      .innerJoinAndSelect('o.product', 'p').innerJoinAndSelect('o.manufacturer', 'm')
+      .where('o.distributorId = :distributorId', { distributorId }).andWhere(`o.status NOT IN ('Draft', 'Rejected')`)
+      .andWhere((q) => `NOT EXISTS ${q.subQuery().select('1').from(PortalRequest, 'r').where('r."productionOrderId" = o.id').getQuery()}`)
+      .getMany();
+    const rows = [
+      ...placed.map((r) => ({ ...r, direct: false })),
+      ...direct.map((o) => ({
+        id: o.id, refNo: o.refNo, groupRef: o.groupRef, date: o.date, createdAt: o.createdAt, updatedAt: o.updatedAt, distributorId, productId: o.productId,
+        product: o.product, cartons: o.containers * o.bundlesPerContainer, containers: o.containers, bundlesPerContainer: o.bundlesPerContainer,
+        packetsPerBundle: o.packetsPerBundle, packaging: o.packaging, containerUnit: o.containerUnit, requestedDate: o.dueDate, transport: o.transport,
+        poRef: null, notes: null, reviewNote: null, status: 'Accepted' as const, order: null, orderId: null,
+        productionOrderId: o.id, productionOrder: o, direct: true,
+      })),
+    ].sort((x, y) => String(y.date).localeCompare(String(x.date)) || y.createdAt.getTime() - x.createdAt.getTime());
     const moved = await movementOf(this.db.manager, rows.map((r) => r.productionOrderId ?? ''));
     const transit = (await this.settings.get()).transitDays;
     return rows.map(({ product, productionOrder: o, order, ...r }) => ({
@@ -275,11 +294,19 @@ export class PortalService {
       ...credits.map((c): Entry => ({
         date: c.date, kind: 'Credit note', ref: c.refNo, description: byId.get(c.orderId)?.refNo ?? '', debit: 0, credit: Number(c.amount),
       })),
-      // consignment sales: verified sales invoices and the payments against them
+      // orders to the manufacturer: the goods received (Zen Foods' invoice once issued) and what was paid on each order
+      ...(await this.orderMoney.ordersOf(em, distributorId)).filter((o) => o.receivedContainers > 0 && o.amount > 0).map((o): Entry => ({
+        date: o.invoiceDate ?? o.receivedDate ?? o.date, kind: o.invoiceRef ? 'Invoice' : 'Goods received', ref: o.invoiceRef ?? o.orderRef,
+        description: `${o.orderRef} · ${o.products.join(', ')}`, debit: o.amount, credit: 0,
+      })),
+      ...(await em.find(DistOrderPayment, { where: { distributorId, status: 'Active' } })).map((p): Entry => ({
+        date: p.date, kind: p.kind === 'Advance' ? 'Advance' : 'Payment', ref: p.refNo, description: `${p.orderRef} · ${p.method}`, debit: 0, credit: Number(p.amount),
+      })),
+      // its sales invoices are goods of those orders: listed for the record, the amount is already in the order above
       ...(await em.query(
         `SELECT date::text AS date, "refNo" AS ref, COALESCE("invoiceNo", '') AS no, amount::float8 AS amount
            FROM distributor_invoices WHERE "distributorId" = $1 AND status = 'Verified'`, [distributorId]))
-        .map((r: any): Entry => ({ date: r.date, kind: 'Sales invoice', ref: r.ref, description: r.no ? `Your invoice ${r.no}` : 'Containers sold', debit: round2(r.amount), credit: 0 })),
+        .map((r: any): Entry => ({ date: r.date, kind: 'Sales invoice', ref: r.ref, description: `${r.no ? `Your invoice ${r.no}` : 'Containers sold'} · PKR ${round2(r.amount).toLocaleString('en-US')}, already in the order`, debit: 0, credit: 0 })),
       ...(await em.query(
         `SELECT p.date::text AS date, p."refNo" AS ref, i."refNo" AS inv, p.amount::float8 AS amount
            FROM distributor_invoice_payments p JOIN distributor_invoices i ON i.id = p."invoiceId" WHERE i."distributorId" = $1`, [distributorId]))

@@ -78,6 +78,14 @@
     gap: var(--stack-gap, var(--space-3));
   }
 
+  /*
+    Sections whose tables hold no rows at all go below the ones that do (client, 2026-12-21).
+    A table that a search or a status chip emptied does not count, so nothing jumps while filtering.
+  */
+  .stack[data-empty-last] > :has(app-data-table[data-none]):not(:has(app-data-table:not([data-none]))) {
+    order: 1;
+  }
+
   /* horizontal group that wraps */
   .cluster {
     display: flex;

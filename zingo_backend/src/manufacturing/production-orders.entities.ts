@@ -81,6 +81,13 @@ export class ProductionOrder extends AppEntity {
   @Column({ type: 'decimal', precision: 12, scale: 4, transformer: numeric })
   rate: number;
 
+  /**
+   * The distributor's price per packet, fixed when the order is sent: later price changes do not touch it. Never loaded
+   * with the order (it must not reach the manufacturer); read it with saleRatesOf.
+   */
+  @Column({ type: 'decimal', precision: 12, scale: 4, nullable: true, select: false, transformer: numeric })
+  distRate: number | null;
+
   /** the manufacturer's own rate per packet before packaging and printing (null on orders made before these were split) */
   @Column({ type: 'decimal', precision: 12, scale: 4, nullable: true, transformer: numeric })
   baseRate: number | null;

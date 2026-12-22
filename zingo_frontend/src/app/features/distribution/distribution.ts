@@ -93,11 +93,16 @@ export class Distribution {
 
   // ───────────── the consignment flow at a glance ─────────────
   private verified = computed(() => (this.distInvoices.value() ?? []).filter((i) => i.status === 'Verified'));
-  protected salesInvoiced = computed(() => this.verified().reduce((n, i) => n + i.amount, 0));
-  protected salesCollected = computed(() => this.verified().reduce((n, i) => n + i.paid, 0));
-  protected salesDue = computed(() => this.verified().reduce((n, i) => n + i.due, 0));
+  /**
+   * The money on every distributor order (goods received at the distributor's price, paid, balance) plus the earlier
+   * warehouse orders. The distributors' own sales invoices are goods of these orders, so they are not added again.
+   */
+  private live = computed(() => (this.orderMoney.value() ?? []).filter((o) => o.receivedContainers > 0));
+  protected salesInvoiced = computed(() => this.live().reduce((n, o) => n + o.amount, 0) + this.invoiced());
+  protected salesCollected = computed(() => (this.orderMoney.value() ?? []).reduce((n, o) => n + o.paid, 0) + this.received());
+  protected salesDue = computed(() => this.live().reduce((n, o) => n + o.balance, 0) + this.receivable());
   protected containersSold = computed(() => this.verified().reduce((n, i) => n + i.containers, 0));
-  protected overdueInvoices = computed(() => this.verified().filter((i) => i.overdue).length);
+  protected overdueInvoices = computed(() => this.live().filter((o) => o.overdue).length);
   protected toVerify = computed(() => (this.distInvoices.value() ?? []).filter((i) => i.status === 'Submitted').length);
   protected containersHeld = computed(() => (this.distStock.value()?.byProduct ?? []).reduce((n, r) => n + r.containers, 0));
   /** the earlier sales orders are read-only while the flow is switched off */
@@ -235,9 +240,16 @@ export class Distribution {
   // ───────────── distributors ─────────────
   protected distributorRows = computed<DistributorRow[]>(() => {
     const dispatched = this.dispatched();
+    const money = this.orderMoney.value() ?? [];
     return (this.distributors.value() ?? []).map((d) => {
       const mine = dispatched.filter((o) => o.distributorId === d.id);
-      return { d, orders: mine.length, sales: mine.reduce((n, o) => n + o.billed, 0), due: mine.reduce((n, o) => n + o.outstanding, 0) };
+      const orders = money.filter((o) => o.distributorId === d.id && o.state !== 'Cancelled');
+      const got = orders.filter((o) => o.receivedContainers > 0);
+      return {
+        d, orders: mine.length + orders.length,
+        sales: mine.reduce((n, o) => n + o.billed, 0) + got.reduce((n, o) => n + o.amount, 0),
+        due: mine.reduce((n, o) => n + o.outstanding, 0) + got.reduce((n, o) => n + o.balance, 0),
+      };
     });
   });
 

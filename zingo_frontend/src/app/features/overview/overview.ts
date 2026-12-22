@@ -57,6 +57,26 @@ export class Overview {
   /** Admin: add a manufacturer here (the same form as Settings & Data) */
   protected manufacturerOpen = signal(false);
   protected alerts = computed(() => this.d()?.alerts.slice(0, 6) ?? []);
+  /** gross profit in words: the two sides of the delivered goods, or what is still to come while nothing arrived */
+  protected grossFoot = computed(() => {
+    const t = this.d()?.trade;
+    if (!t) return '';
+    const parts = [`Distributors ${fmtAmount(t.distributorAmount)} - manufacturers ${fmtAmount(t.manufacturerAmount)}`];
+    if (Math.abs(t.otherProfit) > 0.01) parts.push(`other ${fmtAmount(t.otherProfit)}`);
+    if (Math.abs(t.expectedProfit) > 0.01) parts.push(`${fmtAmount(t.expectedProfit)} more when open orders arrive`);
+    return parts.join(' · ');
+  });
+  protected oweColumns: TableColumn<Dashboard['manufacturers']['rows'][number]>[] = [
+    { id: 'order', label: 'Order', kind: 'title', value: (r) => r.manufacturer, sub: (r) => `${r.refNo} · ${r.sku}` },
+    { id: 'value', label: 'Order value', kind: 'money', value: (r) => r.value, sub: (r) => `Invoiced ${fmtAmount(r.requested)}`, priority: 2 },
+    { id: 'paid', label: 'Paid', kind: 'money', value: (r) => r.paid, priority: 2 },
+    { id: 'toPay', label: 'Still to pay', kind: 'money', value: (r) => r.toPay },
+  ];
+  /** the totals of every accepted order, not only the rows shown */
+  protected oweTotals = computed(() => {
+    const t = this.d()?.manufacturers?.totals;
+    return t ? { order: 'All orders', value: fmtAmount(t.value), paid: fmtAmount(t.paid), toPay: fmtAmount(t.toPay) } : undefined;
+  });
   protected raisedPct = computed(() => {
     const d = this.d();
     return d ? Math.min(100, Math.round((d.capitalRaised / Math.max(1, d.capitalTarget)) * 100)) : 0;
@@ -71,6 +91,16 @@ export class Overview {
     { id: 'order', label: 'Order / Distributor', kind: 'title', value: (o) => productLabel(o), sub: (o) => o.distributor },
     { id: 'ref', label: 'Order no. / bundles', kind: 'mono', value: (o) => o.refNo, sub: (o) => subLine(docDate(o), `${fmtNumber(o.cartons)} bundles`), priority: 2 },
     { id: 'mfr', label: 'Manufacturer', value: (o) => o.productionOrder?.manufacturer ?? '-', sub: (o) => o.productionOrder?.refNo ?? null, priority: 2 },
+    { id: 'sale', label: 'Distributor pays', kind: 'money', value: (o) => o.productionOrder?.money?.sale ?? null },
+    {
+      id: 'cost', label: 'Manufacturer invoice', kind: 'money',
+      value: (o) => (o.productionOrder?.money ? o.productionOrder.money.invoiced : null),
+      sub: (o) => {
+        const m = o.productionOrder?.money;
+        return m ? subLine(`of ${fmtAmount(m.cost)}`, m.paid > 0 ? `paid ${fmtAmount(m.paid)}` : null) : null;
+      },
+    },
+    { id: 'margin', label: 'Margin', kind: 'money', priority: 3, value: (o) => (o.productionOrder?.money ? o.productionOrder.money.sale - o.productionOrder.money.cost : null) },
     {
       id: 'status', label: 'Status', kind: 'tag', value: (o) => latestState(o)[0], tone: (o) => latestState(o)[1],
       sub: (o) => (o.productionOrder?.readyDate ? `Ready ${fmtDate(o.productionOrder.readyDate)}` : null),

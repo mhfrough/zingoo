@@ -94,7 +94,7 @@ export class PaymentRequestForm extends FormModal {
   protected openAmount = computed(() => {
     const r = this.rows().find((x) => x.orderId === this.value().orderId);
     if (!r) return 0;
-    const valueLeft = r.value - r.requested;
+    const valueLeft = r.toInvoice;
     if (this.value().kind === 'Balance') return Math.max(0, valueLeft);
     return Math.max(0, Math.min(r.advance - r.advanceRequested, valueLeft));
   });

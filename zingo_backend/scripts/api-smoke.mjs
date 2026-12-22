@@ -726,9 +726,9 @@ ok('the listing carries repaid, outstanding and liability', (await list('/financ
 // a loan that falls due soon reminds with what is still outstanding, and stops once it is paid back
 const rpDue = (await ciPost({ funding: 'Shareholder Loan', investors: [ciLine({ party: 'Bilal Sheikh', amount: 8000, expectedReturnDate: ciIso(5) })] })).json?.[0];
 const rpReminder = () => call(T.owner, 'GET', '/reports/alerts').then((r) => (r.json ?? []).find((a) => a.kind === 'return' && /Bilal Sheikh/.test(a.title)));
-ok('a loan due soon shows what is still outstanding', /8000 still outstanding/.test((await rpReminder())?.text ?? ''));
+ok('a loan due soon shows what is still outstanding', /8,000 still outstanding/.test((await rpReminder())?.text ?? ''));
 await rpPost(rpDue.id, { date: ciDay, amount: 3000, kind: 'principal' });
-ok('after a part repayment it shows the rest', /5000 still outstanding/.test((await rpReminder())?.text ?? ''));
+ok('after a part repayment it shows the rest', /5,000 still outstanding/.test((await rpReminder())?.text ?? ''));
 await rpPost(rpDue.id, { date: ciDay, amount: 5000, kind: 'principal' });
 ok('a settled loan raises no reminder', (await rpReminder()) === undefined);
 ok('the journal still balances after repayments', Math.abs(((await call(T.finance, 'GET', '/reports/journal?period=all')).json ?? []).reduce((n, l) => n + l.debit - l.credit, 0)) < 0.01);
@@ -2051,6 +2051,92 @@ const k2Theirs = (await call(T.dist, 'GET', `/production-orders/${k2o?.id}/detai
 ok('the distributor never sees the manufacturer\'s formula', k2Theirs && !('baseRate' in k2Theirs) && !('packagingFee' in k2Theirs) && !('rate' in k2Theirs) && !('margin' in k2Theirs), JSON.stringify(k2Theirs && Object.keys(k2Theirs)));
 if (k2o?.id) await call(T.owner, 'POST', `/production-orders/${k2o.id}/cancel`, { reason: 'K2 test' });
 if (k2P.json?.id) await call(T.owner, 'PATCH', `/products/${k2P.json.id}`, { active: false });
+
+// ---------- P: money on the overview, the price fixed on an order, orders placed for a distributor (client, 2026-12-21) ----------
+{
+  const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.01;
+  const pStamp = Date.now().toString(36).slice(-5).toUpperCase();
+  const pDay = new Date().toISOString().slice(0, 10);
+  const pFile = async (name) => (await (await fetch(`${BASE}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${T.owner}` },
+    body: (() => { const f = new FormData(); f.append('file', new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }), name); return f; })() })).json()).id;
+  const pMethod = (await call(T.owner, 'GET', '/lookups')).json.find((l) => l.list === 'PAY_METHOD' && l.active)?.code;
+  const pDash = async () => (await call(T.owner, 'GET', '/reports/dashboard')).json;
+  const pM = (await call(T.owner, 'POST', '/manufacturers', { name: `P Maker ${pStamp}`, paymentTerms: ['Advance'], advancePct: 30, bankAccounts: [{ bank: 'Meezan Bank', title: 'P Maker', account: 'PK36MEZN0000001123456702', isDefault: true }] })).json;
+  const pD = (await call(T.owner, 'POST', '/distributors', { name: `P Distributor ${pStamp}`, region: 'Lahore', paymentDays: 30, creditLimit: 10000 })).json;
+  const pP = (await call(T.owner, 'POST', '/products', { sku: `P-${pStamp}`, name: 'P Mix', pack: 20, mrp: 40, rate: 9, packsPerCarton: 10, bundlesPerContainer: 10, manufacturerId: pM?.id, distributorId: pD?.id, manufacturerRate: 6 })).json;
+  const pRate = (rate) => call(T.sales, 'PUT', '/distributor-rates', { distributorId: pD?.id, productId: pP?.id, rate });
+  await pRate(10);
+  const mLogin = `pm-${pStamp}@example.test`.toLowerCase();
+  const dLogin = `pd-${pStamp}@example.test`.toLowerCase();
+  await call(T.owner, 'POST', '/users', { name: 'P Maker', email: mLogin, password: PW, role: 'Manufacturer', manufacturerId: pM?.id });
+  await call(T.owner, 'POST', '/users', { name: 'P Distributor', email: dLogin, password: PW, role: 'Distributor', distributorId: pD?.id });
+  const [pMt, pDt] = [await login(mLogin), await login(dLogin)];
+  const row = async (id) => ((await call(T.owner, 'GET', '/production-orders')).json ?? []).find((o) => o.id === id);
+  const posOf = async (id) => (await call(pMt, 'GET', '/mfr-payment-requests/position')).json?.rows?.find((r) => r.orderId === id);
+  const money = async (ref) => ((await call(pDt, 'GET', '/distributor-orders/money')).json ?? []).find((o) => o.orderRef === ref);
+
+  const p0 = await pDash();
+  // 4 containers = 400 packets: 4,000 from the distributor, 2,400 to the manufacturer
+  const pO = (await call(T.owner, 'POST', '/production-orders', { date: pDay, productId: pP?.id, containers: 4, send: true })).json;
+  await call(pMt, 'POST', `/production-orders/${pO?.id}/accept`, {});
+  const p1 = await pDash();
+  ok('P: an open order only adds to the expected profit', near(p1.trade.expectedProfit - p0.trade.expectedProfit, 1600) && near(p1.trade.grossProfit, p0.trade.grossProfit), JSON.stringify([p0.trade, p1.trade]));
+  const pLatest = p1.latestOrders?.find((o) => o.id === pO?.id);
+  ok('P: the overview lists an order staff placed, with both sides of the money', near(pLatest?.productionOrder?.money?.sale, 4000) && near(pLatest?.productionOrder?.money?.cost, 2400), JSON.stringify(pLatest));
+  ok('P: no low-stock alert for goods that never go to the warehouse', !p1.alerts.some((a) => a.kind === 'stock' && a.title.includes(`P-${pStamp}`)));
+  const pReq = ((await call(pDt, 'GET', '/portal/requests')).json ?? []).find((r) => r.productionOrder?.id === pO?.id);
+  ok('P: the distributor sees an order Zen Foods placed for it', pReq?.direct === true && pReq?.containers === 4 && pReq?.cartons === 40, JSON.stringify(pReq));
+  ok('P: without the manufacturer\'s name or price', !!pReq && !JSON.stringify(pReq).includes('P Maker') && !('rate' in pReq.productionOrder), JSON.stringify(pReq));
+
+  // the price is fixed when the order is sent
+  await pRate(20);
+  ok('P: a price change leaves the order at its own price', near((await row(pO?.id))?.saleValue, 4000) && near((await money(pO?.refNo))?.orderedValue, 4000), JSON.stringify(await money(pO?.refNo)));
+  ok('P: and its expected profit', near((await pDash()).trade.expectedProfit - p0.trade.expectedProfit, 1600));
+  const pDraft = (await call(T.owner, 'POST', '/production-orders', { date: pDay, productId: pP?.id, containers: 1 })).json;
+  ok('P: a draft follows the current price', near((await row(pDraft?.id))?.saleRate, 20), JSON.stringify((await row(pDraft?.id))?.saleRate));
+  await call(T.owner, 'POST', `/production-orders/${pDraft?.id}/send`);
+  await pRate(30);
+  ok('P: a new order takes the price of the day it is sent', near((await row(pDraft?.id))?.saleRate, 20));
+  await call(T.owner, 'POST', `/production-orders/${pDraft?.id}/cancel`, { reason: 'P test' });
+  ok('P: the manufacturer gets what it can bill', near((await call(pMt, 'GET', '/production-orders')).json?.find((o) => o.id === pO?.id)?.payValue, 2400));
+
+  // manufacturer invoices: what is left to invoice, then the payment
+  const pInv = (await call(pMt, 'POST', '/mfr-payment-requests', { orderId: pO?.id, kind: 'Advance' })).json;
+  const pPos = await posOf(pO?.id);
+  ok('P: an advance invoice leaves the rest to invoice', near(pInv?.amount, 720) && near(pPos?.toInvoice, 1680) && near(pPos?.toPay, 2400), JSON.stringify([pInv, pPos]));
+  await call(T.finance, 'POST', `/mfr-payment-requests/${pInv?.id}/sign`, { seat: 'A' });
+  await call(T.partner, 'POST', `/mfr-payment-requests/${pInv?.id}/sign`, { seat: 'B' });
+  const pPay = await call(T.owner, 'POST', `/mfr-payment-requests/${pInv?.id}/pay`, { date: pDay, amount: 720, method: pMethod, reference: `P-${pStamp}`, proofId: await pFile('p-mfr.pdf') });
+  const p2 = await pDash();
+  ok('P: paying the manufacturer moves cash, not profit', pPay.status === 201 && near(p2.trade.paidToManufacturers - p1.trade.paidToManufacturers, 720) && near(p1.cash - p2.cash, 720) && near(p2.trade.grossProfit, p1.trade.grossProfit), JSON.stringify(pPay.json).slice(0, 200));
+
+  // delivery: profit and what the distributor owes
+  const pS = (await call(T.owner, 'POST', '/production-shipments', { orderId: pO?.id, date: pDay, containers: 4 })).json;
+  await call(T.owner, 'POST', `/production-shipments/${pS?.id}/receive`, { date: pDay, receivedContainers: 4 });
+  const p3 = await pDash();
+  ok('P: delivery makes the gross profit: distributor amount less manufacturer amount', near(p3.trade.distributorAmount - p2.trade.distributorAmount, 4000) && near(p3.trade.manufacturerAmount - p2.trade.manufacturerAmount, 2400) && near(p3.trade.grossProfit - p2.trade.grossProfit, 1600), JSON.stringify([p2.trade, p3.trade]));
+  ok('P: net profit is gross less expenses', near(p3.trade.netProfit, p3.trade.grossProfit - p3.trade.expenses));
+  ok('P: the distributor owes the goods', near(p3.owedToUs - p2.owedToUs, 4000), JSON.stringify([p2.owedToUs, p3.owedToUs]));
+  const pLeak = JSON.stringify([
+    (await call(pMt, 'GET', '/production-orders')).json, (await call(pMt, 'GET', `/production-orders/${pO?.id}/detail`)).json,
+    (await call(pMt, 'GET', '/production-shipments')).json, (await call(pMt, 'GET', '/mfr-payment-requests')).json,
+  ]);
+  ok('P: the manufacturer never receives the distributor\'s price', pLeak.includes(pO?.refNo) && !/"(distRate|saleRate|saleValue|margin)"/.test(pLeak));
+  const pCredit = async () => (await call(pDt, 'GET', '/portal/profile')).json?.availableCredit;
+  ok('P: and has that much less credit', near(await pCredit(), 6000), String(await pCredit()));
+  const pGot = await call(T.owner, 'POST', '/distributor-orders/pay', { orderRef: pO?.refNo, distributorId: pD?.id, date: pDay, amount: 1500, method: pMethod, reference: `P2-${pStamp}`, proofId: await pFile('p-dist.pdf') });
+  const p4 = await pDash();
+  ok('P: a distributor payment moves cash and what is owed, not profit', near(p4.cash - p3.cash, 1500) && near(p4.owedToUs - p3.owedToUs, -1500) && near(p4.trade.receivedFromDistributors - p3.trade.receivedFromDistributors, 1500) && near(p4.trade.grossProfit, p3.trade.grossProfit), JSON.stringify(pGot.json).slice(0, 200));
+  const pSt = (await call(pDt, 'GET', '/portal/statement')).json;
+  ok('P: the statement closes at the order balance', near(pSt?.closing, 2500) && near((await money(pO?.refNo))?.balance, 2500) && near(await pCredit(), 7500), JSON.stringify(pSt));
+
+  // the distributor's sales invoice is priced as the order was, and is not counted twice
+  const pDi = await call(pDt, 'POST', '/distributor-invoices', { date: pDay, lines: [{ shipmentId: pS?.id, containers: 2 }] });
+  ok('P: a sales invoice uses the price of the order', near(pDi.json?.amount, 2000), JSON.stringify(pDi.json).slice(0, 200));
+  const pVer = await call(T.owner, 'POST', `/distributor-invoices/${pDi.json?.id}/verify`);
+  const p5 = await pDash();
+  ok('P: a verified sales invoice does not count the profit twice', pVer.status === 201 && near(p5.trade.grossProfit, p4.trade.grossProfit) && near(p5.owedToUs, p4.owedToUs), JSON.stringify([pVer.status, p4.trade, p5.trade, p4.owedToUs, p5.owedToUs]));
+}
 
 // ---------- K4: suggested document numbers, typed numbers, duplicate checks ----------
 const k4Stamp = Date.now().toString(36).slice(-5).toUpperCase();

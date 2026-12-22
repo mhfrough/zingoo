@@ -185,11 +185,11 @@ export class Chain {
       case 'investors':
         return [['Invested', m(c.investors.capital)], ['Investors', n(c.investors.investors)]];
       case 'company':
-        return [['Cash', m(c.company.cash)], ['Margin on sales', m(c.customers.margin)]];
+        return [['Cash', m(c.company.cash)], ['Margin on reported sales', m(c.customers.margin)]];
       case 'manufacturers':
         return [
           ['Containers on order', n(c.manufacturers.containersOnOrder)], ['Waiting answer', n(c.manufacturers.waiting)],
-          ['Advances held', m(c.manufacturers.advances)], ['We owe', m(c.manufacturers.owed)],
+          ['Advances held', m(c.manufacturers.advances)], ['Owed for goods received', m(c.manufacturers.owed)],
         ];
       case 'distributors':
         return [

@@ -199,6 +199,7 @@
     --nav-line: rgb(255 255 255 / 0.08);
     /* the active menu item: the bright brand orange (client, 2026-12-18) */
     --nav-active-bg: var(--orange-500);
+    --nav-heading: var(--orange-500);
 
     --tone-neutral-bg: var(--slate-50);
     --tone-neutral-fg: var(--slate-600);

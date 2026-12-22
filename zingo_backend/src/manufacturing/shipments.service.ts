@@ -1,4 +1,4 @@
-import { expectedDate } from './order-movement';
+import { expectedDate, saleRatesOf } from './order-movement';
 import { DeliveryClaimsService } from './delivery-claims.service';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -65,7 +65,7 @@ export class ShipmentsService {
     const rows = await this.db.manager.find(ProductionShipment, {
       where, relations: ['order', 'product', 'manufacturer', 'distributor'], order: { shipDate: 'DESC', refNo: 'DESC' },
     });
-    const [sold, rates, claimed] = await Promise.all([this.soldMap(this.db.manager), this.rateMap(this.db.manager), this.claimedMap(this.db.manager)]);
+    const [sold, rates, claimed] = await Promise.all([this.soldMap(this.db.manager), saleRatesOf(this.db.manager), this.claimedMap(this.db.manager)]);
     return rows.map((s) => this.shape(s, sold[s.id] ?? 0, rates, claimed[s.id] ?? 0));
   }
 
@@ -444,7 +444,7 @@ export class ShipmentsService {
 
   private async one(em: EntityManager, id: string) {
     const s = await em.findOne(ProductionShipment, { where: { id }, relations: ['order', 'product', 'manufacturer', 'distributor'] });
-    return this.shape(s!, (await this.soldMap(em))[id] ?? 0, await this.rateMap(em), (await this.claimedMap(em))[id] ?? 0);
+    return this.shape(s!, (await this.soldMap(em))[id] ?? 0, await saleRatesOf(em, [s!.orderId]), (await this.claimedMap(em))[id] ?? 0);
   }
 
   /** bundles of each delivery on a faulty-goods claim that was not rejected (they cannot be dispatched) */
@@ -460,12 +460,6 @@ export class ShipmentsService {
       `SELECT l."shipmentId", SUM(l.containers)::int AS n FROM distributor_invoice_lines l
          JOIN distributor_invoices i ON i.id = l."invoiceId" WHERE i.status <> 'Rejected' GROUP BY l."shipmentId"`);
     return Object.fromEntries(rows.map((r) => [r.shipmentId, Number(r.n)]));
-  }
-
-  /** agreed distributor prices per packet, keyed "distributorId|productId" */
-  private async rateMap(em: EntityManager): Promise<Record<string, number>> {
-    const rows: { d: string; p: string; rate: number }[] = await em.query(`SELECT "distributorId" AS d, "productId" AS p, rate::float8 AS rate FROM distributor_rates`);
-    return Object.fromEntries(rows.map((r) => [`${r.d}|${r.p}`, Number(r.rate)]));
   }
 
   private async event(em: EntityManager, orderId: string, user: ShipmentUser, event: string, note: string | null) {
@@ -492,8 +486,8 @@ export class ShipmentsService {
       claimedBundles,
       onHandContainers,
       onHandValue,
-      /** what the distributor is charged per packet: its agreed rate, else the product's */
-      saleRate: s.distributorId ? rates[`${s.distributorId}|${s.productId}`] ?? Number(s.product?.rate ?? 0) : null,
+      /** what the distributor is charged per packet: the price fixed on the order */
+      saleRate: s.distributorId ? rates[s.orderId] ?? Number(s.product?.rate ?? 0) : null,
       daysLeft,
       overdue: daysLeft !== null && daysLeft < 0 && onHandContainers > 0,
     };

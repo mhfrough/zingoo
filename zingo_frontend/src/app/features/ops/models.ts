@@ -286,6 +286,20 @@ export interface Dashboard {
   stockCartons: number;
   stockPacks: number;
   netProfit: number;
+  /** the business as the client counts it: distributor amount less manufacturer amount, less expenses */
+  trade: {
+    distributorAmount: number; manufacturerAmount: number; margin: number; otherProfit: number;
+    grossProfit: number; expenses: number; netProfit: number; expectedProfit: number;
+    receivedFromDistributors: number; paidToManufacturers: number;
+  };
+  /** everything customers owe, goods received and not yet paid included */
+  owedToUs: number;
+  /** accepted orders with money still to pay to the manufacturer */
+  manufacturers: {
+    rows: { orderId: string; refNo: string; sku: string; manufacturer: string; value: number; requested: number; paid: number; toPay: number }[];
+    open: number;
+    totals: { value: number; requested: number; paid: number; toPay: number };
+  };
   openReceivables: number;
   payables: number;
   capitalRaised: number;
@@ -298,6 +312,8 @@ export interface Dashboard {
     productionOrder: {
       refNo: string; status: string; stage: string | null; readyDate: string | null; manufacturer: string;
       containers: number; shipped: number; received: number;
+      /** the distributor's price, the manufacturer's price, and what the manufacturer invoiced and was paid */
+      money?: { sale: number; cost: number; invoiced: number; paid: number } | null;
     } | null;
   }[];
 }

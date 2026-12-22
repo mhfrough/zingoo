@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { DistOrderMoneyService } from './dist-order-money.service';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In } from 'typeorm';
-import { Distributor, Product } from '../catalog/catalog.entities';
+import { Distributor } from '../catalog/catalog.entities';
 import { round2 } from '../common/numeric.transformer';
 import { nextRef } from '../common/ref';
 import { PostingService } from '../ledger/posting.service';
@@ -13,6 +13,7 @@ import { CreateDistInvoiceDto, DistInvoicePayDto } from './dist-invoices.dto';
 import { DistributorInvoice, DistributorInvoiceLine, DistributorInvoicePayment } from './dist-invoices.entities';
 import { ShipmentUser } from './shipments.service';
 import { ProductionShipment } from './shipments.entities';
+import { saleRatesOf } from './order-movement';
 import { creditsByShipment } from './delivery-claims.service';
 import { bindProof, proofOf } from '../attachments/payment-proof';
 
@@ -70,6 +71,8 @@ export class DistInvoicesService {
       if (new Set(ids).size !== ids.length) throw new BadRequestException('Put each delivery on one line only.');
       const lots = await em.find(ProductionShipment, { where: { id: In(ids) } });
       const sold = await this.soldMap(em, ids);
+      // the distributor's price as fixed on each delivery's order
+      const rates = await saleRatesOf(em, lots.map((l) => l.orderId));
       // an accepted credit claim lowers the cost of what is still in stock: spread over the packets not yet sold
       const credits = await creditsByShipment(em, ids);
       const usedRows: { shipmentId: string; v: number }[] = await em.query(
@@ -86,7 +89,7 @@ export class DistInvoicesService {
         const left = (lot.receivedContainers ?? 0) - (sold[lot.id] ?? 0);
         if (l.containers > left) throw new BadRequestException(`Only ${left} container${left === 1 ? '' : 's'} of ${lot.refNo} ${left === 1 ? 'is' : 'are'} still in stock.`);
         const packets = l.containers * lot.bundlesPerContainer * lot.packetsPerBundle;
-        const rate = await this.saleRate(em, distributorId, lot.productId);
+        const rate = rates[lot.orderId] ?? 0;
         const creditLeft = Math.max(0, (credits[lot.id] ?? 0) - (used[lot.id] ?? 0));
         const leftPackets = left * lot.bundlesPerContainer * lot.packetsPerBundle;
         const costRate = creditLeft > 0 && leftPackets > 0 ? Math.max(0, Number(lot.rate) - creditLeft / leftPackets) : Number(lot.rate);
@@ -180,13 +183,6 @@ export class DistInvoicesService {
         WHERE i.status <> 'Rejected' ${shipmentIds ? 'AND l."shipmentId" = ANY($1)' : ''}
         GROUP BY l."shipmentId"`, shipmentIds ? [shipmentIds] : []);
     return Object.fromEntries(rows.map((r) => [r.shipmentId, Number(r.n)]));
-  }
-
-  /** the distributor's price per packet: its agreed rate for the SKU, else the product's */
-  async saleRate(em: EntityManager, distributorId: string, productId: string): Promise<number> {
-    const [agreed] = await em.query(`SELECT rate::float8 AS rate FROM distributor_rates WHERE "distributorId" = $1 AND "productId" = $2`, [distributorId, productId]);
-    if (agreed) return Number(agreed.rate);
-    return Number((await em.findOne(Product, { where: { id: productId } }))?.rate ?? 0);
   }
 
   private own(user: ShipmentUser): string {

@@ -150,7 +150,8 @@
       font-weight: var(--weight-semibold);
       letter-spacing: 0.06em;
       text-transform: uppercase;
-      color: var(--navy-300);
+      /* bright brand orange, as the active item (client, 2026-12-21) */
+      color: var(--nav-heading);
     }
 
     & .nav-link {

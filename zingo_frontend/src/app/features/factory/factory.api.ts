@@ -70,6 +70,9 @@ export interface ProductionOrder {
   packets: number;
   value: number;
   advanceAmount: number;
+  /** what is paid for: the containers made ready once dispatched, else the ordered ones; and the advance on it */
+  payValue: number;
+  payAdvance: number;
   /** containers sent so far, and how many arrived */
   shippedContainers: number;
   receivedContainers: number;
@@ -438,11 +441,14 @@ export interface PositionRow {
   paid: number;
   advancePaid: number;
   toPay: number;
+  /** accepted damage claims taken off, and what the manufacturer can still invoice */
+  credited: number;
+  toInvoice: number;
 }
 
 export interface Position {
   rows: PositionRow[];
-  totals: { value: number; advance: number; requested: number; approved: number; paid: number; toPay: number };
+  totals: { value: number; advance: number; requested: number; approved: number; paid: number; credited: number; toPay: number };
 }
 
 /** an order on its way to a distributor that has not fully left the factory */
@@ -602,7 +608,8 @@ export function groupTotals(row: OrderRow) {
   const sum = (f: (o: ProductionOrder) => number) => row.group.reduce((n, o) => n + (f(o) || 0), 0);
   return {
     containers: sum((o) => o.containers), bundles: sum((o) => o.bundles), packets: sum((o) => o.packets),
-    value: sum((o) => o.value), advance: sum((o) => o.advanceAmount), shipped: sum((o) => o.shippedContainers), received: sum((o) => o.receivedContainers),
+    // the same amount as on the payments page: the ready containers once dispatched
+    value: sum((o) => o.payValue), advance: sum((o) => o.payAdvance), shipped: sum((o) => o.shippedContainers), received: sum((o) => o.receivedContainers),
     // staff only: what the distributor pays (inflow) and the margin over the manufacturer's price (outflow = value)
     inflow: row.group.some((o) => typeof o.saleValue === 'number') ? sum((o) => o.saleValue ?? 0) : null,
     margin: row.group.some((o) => typeof o.margin === 'number') ? sum((o) => o.margin ?? 0) : null,

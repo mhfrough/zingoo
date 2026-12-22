@@ -131,7 +131,7 @@ Dummy data = the prototype's own seed, loaded 1:1: 1 manufacturer, 4 products, 3
 | Open receivables | PKR 55,600 |
 | Capital raised / target | 2,000,000 / 8,000,000 |
 | SO-201 / SO-202 / SO-203 | 29,700 / 18,900 / 21,600 |
-| Alerts | 5 (2 approvals, low stock Z20-KET, draft SO-203, batch B-1004) |
+| Alerts | 4 (2 approvals, draft SO-203, batch B-1004); low stock Z20-KET shows once warehouse sales orders are on or it was in the warehouse |
 
 ---
 

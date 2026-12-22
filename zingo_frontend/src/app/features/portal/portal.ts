@@ -131,6 +131,16 @@ function paidLine(o: PortalOrder): string {
   return `${pct}% settled · ${n} payment${n === 1 ? '' : 's'}${credit}${pending}`;
 }
 
+type BillView = 'all' | 'open' | 'overdue' | 'paid' | 'coming';
+/** where the money on an order stands */
+function billState(o: OrderMoney): { view: BillView; label: string; tone: Tone } {
+  if (o.state === 'Cancelled') return { view: 'paid', label: 'Cancelled', tone: 'neutral' };
+  if (o.balance <= 0.01 && o.amount > 0) return { view: 'paid', label: 'Paid', tone: 'success' };
+  if (o.receivedContainers <= 0) return { view: 'coming', label: o.paid > 0 ? 'Advance paid' : 'Not delivered yet', tone: 'info' };
+  if (o.overdue) return { view: 'overdue', label: 'Overdue', tone: 'danger' };
+  return { view: 'open', label: o.paid > 0 ? 'Part paid' : 'To pay', tone: 'warning' };
+}
+
 @Component({
   selector: 'app-portal',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -265,6 +275,43 @@ export class Portal {
       error: (err) => this.toast.error(errorText(err)),
     });
   }
+  // ───────────── every invoice and balance, paid ones included (client, 2026-12-21) ─────────────
+  protected billView = signal<BillView>('all');
+  private bills = computed(() => (this.orderMoney.value() ?? []).filter((o) => o.state !== 'Cancelled' || o.paid > 0));
+  protected billCount = computed(() => this.bills().length);
+  protected billChips = computed(() => {
+    const n = (v: BillView) => this.bills().filter((o) => billState(o).view === v).length;
+    return [
+      { id: 'all' as BillView, label: 'All', tone: 'neutral', count: this.bills().length },
+      { id: 'open' as BillView, label: 'To pay', tone: 'warning', count: n('open') },
+      { id: 'overdue' as BillView, label: 'Overdue', tone: 'danger', count: n('overdue') },
+      { id: 'paid' as BillView, label: 'Paid', tone: 'success', count: n('paid') },
+      { id: 'coming' as BillView, label: 'Not delivered yet', tone: 'info', count: n('coming') },
+    ];
+  });
+  protected billRows = computed(() => (this.billView() === 'all' ? this.bills() : this.bills().filter((o) => billState(o).view === this.billView())));
+  protected orderBillColumns: TableColumn<OrderMoney>[] = [
+    { id: 'invoice', label: 'Invoice / order', kind: 'title', value: (o) => o.invoiceRef ?? o.orderRef, sub: (o) => subLine(o.invoiceRef ? o.orderRef : 'No invoice yet', o.products.join(', ')) },
+    { id: 'date', label: 'Date', kind: 'date', priority: 2, value: (o) => o.invoiceDate ?? o.date, sub: (o) => (o.dueDate ? `Due ${fmtDate(o.dueDate)}` : null) },
+    { id: 'amount', label: 'Amount', kind: 'money', value: (o) => o.amount, sub: (o) => (o.receivedContainers > 0 ? null : 'Pro-forma') },
+    {
+      id: 'paid', label: 'Paid', kind: 'money', value: (o) => o.paid,
+      valueTone: (o) => (o.paid <= 0 ? null : o.balance <= 0.01 ? 'success' : 'warning'), meter: (o) => (o.amount > 0 ? Math.min(1, o.paid / o.amount) : null),
+    },
+    { id: 'balance', label: 'Balance', kind: 'money', value: (o) => o.balance, valueTone: (o) => (o.overdue ? 'danger' : null) },
+    { id: 'status', label: 'Status', kind: 'tag', value: (o) => billState(o).label, tone: (o) => billState(o).tone, sub: (o) => daysText(o) },
+  ];
+  /** the payments on its orders and invoices, newest first */
+  protected paymentRows = computed(() => (this.statement.value()?.entries ?? []).filter((e) => e.credit > 0 && e.kind !== 'Credit note').slice().reverse());
+  protected paymentColumns: TableColumn<StatementEntry>[] = [
+    { id: 'date', label: 'Date', kind: 'date', value: (e) => e.date },
+    { id: 'ref', label: 'Payment', kind: 'mono', value: (e) => e.ref, sub: (e) => e.kind },
+    { id: 'on', label: 'On', value: (e) => e.description },
+    { id: 'amount', label: 'Amount', kind: 'money', value: (e) => e.credit },
+  ];
+  /** the earlier warehouse orders: shown only where the flow is on or the distributor has some */
+  protected hasEarlier = computed(() => this.legacy() || this.all().length > 0);
+
   protected payingMoney = signal<OrderMoney | null>(null);
   protected payMoneyOpen = signal(false);
   protected ledgerRef = signal<string | null>(null);
@@ -744,7 +791,8 @@ export class Portal {
     const d = this.profile.value()?.distributor.name ?? 'distributor';
     downloadCsv(`statement-${d.replace(/\W+/g, '-').toLowerCase()}.csv`, [
       { title: `STATEMENT · ${d}`, rows: (this.statement.value()?.entries ?? []).map((e) => ({ date: e.date, kind: e.kind, reference: e.ref, description: e.description, debit: e.debit, credit: e.credit, balance: e.balance })) },
-      { title: 'INVOICES AND VOUCHERS', rows: (this.statement.value()?.invoices ?? []).map((i) => ({ document: i.refNo, type: i.voucher, sku: i.sku, billed: i.billed, paid: i.collected, credited: i.credited, open: i.outstanding })) },
+      { title: 'INVOICES AND BALANCES', rows: this.bills().map((o) => ({ invoice: o.invoiceRef ?? '', order: o.orderRef, date: o.invoiceDate ?? o.date, due: o.dueDate ?? '', amount: o.amount, paid: o.paid, balance: o.balance, status: billState(o).label })) },
+      ...(!this.hasEarlier() ? [] : [{ title: 'EARLIER WAREHOUSE ORDERS', rows: (this.statement.value()?.invoices ?? []).map((i) => ({ document: i.refNo, type: i.voucher, sku: i.sku, billed: i.billed, paid: i.collected, credited: i.credited, open: i.outstanding })) }]),
     ]);
   }
 

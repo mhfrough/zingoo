@@ -48,7 +48,7 @@ type OrderView = 'all' | 'draft' | 'hold' | 'accepted' | 'delivered' | 'rejected
           }
         </div>
         <app-data-table [columns]="columns()" [rows]="shown()" [actions]="actions" [loading]="loading()" [error]="error()"
-          [stamp]="mode() === 'company'"
+          [stamp]="mode() === 'company'" [known]="rows().length"
           searchPlaceholder="Search orders" [emptyTitle]="mode() === 'company' ? 'No production orders yet' : 'No orders yet'"
           [emptyText]="mode() === 'company' ? 'Place the first order with a manufacturer.' : 'Orders from Zen Foods appear here.'"
           (retry)="changed.emit()" (action)="onAction($event)" />
@@ -107,7 +107,7 @@ export class OrdersPanel {
   /** the first line of the order that left the factory and still has something to ask for */
   private invoiceLine = (o: OrderRow) => o.group.find((x) => {
     const row = this.position()?.rows.find((r) => r.orderId === x.id);
-    return (x.readyContainers != null || x.shippedContainers > 0) && !!row && row.value - row.requested > 0.01;
+    return (x.readyContainers != null || x.shippedContainers > 0) && !!row && row.toInvoice > 0.01;
   }) ?? null;
 
   protected formOpen = signal(false);
@@ -175,7 +175,9 @@ export class OrdersPanel {
     this.mode() === 'company'
       ? { id: 'who', label: 'Manufacturer', priority: 2, value: (o) => o.manufacturer.name, sub: (o) => (o.dueDate ? `due ${fmtDate(o.dueDate)}` : null) }
       : { id: 'who', label: 'Due date', priority: 2, value: (o) => (o.dueDate ? fmtDate(o.dueDate) : 'No date'), sortValue: (o) => o.dueDate ?? '' },
-    { id: 'value', label: 'Order value', kind: 'money', value: (o) => groupTotals(o).value, sub: (o) => `Advance ${o.advancePct}% · ${fmtMoney(groupTotals(o).advance)}`, priority: 2 },
+    { id: 'value', label: 'Order value', kind: 'money', value: (o) => groupTotals(o).value, sub: (o) => `Advance ${o.advancePct}% · ${fmtMoney(groupTotals(o).advance)}`,
+      // with the distributor invoice column beside it this folds on a laptop: the margin column shows the same amount as "Out"
+      priority: this.money() ? 3 : 2 },
     ...(this.mode() === 'company' ? [{
       id: 'margin', label: 'Margin', kind: 'money' as const, priority: 2 as const,
       value: (o: OrderRow) => groupTotals(o).margin,
@@ -184,7 +186,7 @@ export class OrdersPanel {
         const t = groupTotals(o);
         return t.inflow === null ? null : `In ${fmtMoney(t.inflow)} · Out ${fmtMoney(t.value)}`;
       },
-      tip: () => 'Inflow: what the distributor pays for these goods (its agreed rate, else the distributor price). Outflow: what the manufacturer is paid. Margin = inflow − outflow.',
+      tip: () => 'Inflow: what the distributor pays for these goods (its price on the day the order was sent). Outflow: what the manufacturer is paid. Margin = inflow − outflow.',
     }] : []),
     ...(this.money() ? [{
       id: 'bill', label: 'Invoice / days', kind: 'tag' as const,
@@ -230,7 +232,12 @@ export class OrdersPanel {
     const amount = list.reduce((n, r) => n + r.amount, 0);
     const paid = list.reduce((n, r) => n + r.paid, 0);
     const refs = list.map((r) => r.refNo).join(', ');
-    if (paid >= amount - 0.01) return { label: 'Paid', tone: 'success', sub: `${refs} · ${fmtMoney(paid)}` };
+    // everything invoiced so far is paid; the order is only "Paid" once nothing is left on it (an advance alone is not)
+    const left = (this.position()?.rows ?? []).filter((r) => ids.has(r.orderId)).reduce((n, r) => n + r.toPay, 0);
+    if (paid >= amount - 0.01) {
+      return left > 0.01 ? { label: 'Part paid', tone: 'info', sub: `${refs} · ${fmtMoney(paid)} paid · ${fmtMoney(left)} to come` }
+        : { label: 'Paid', tone: 'success', sub: `${refs} · ${fmtMoney(paid)}` };
+    }
     const late = list.some((r) => r.paid < r.amount - 0.01 && !!r.dueDate && r.dueDate.slice(0, 10) < new Date().toISOString().slice(0, 10));
     if (paid > 0) return { label: 'Part paid', tone: late ? 'danger' : 'warning', sub: `${refs} · ${fmtMoney(amount - paid)} left` };
     return { label: late ? 'Payment late' : 'Waiting for Zen Foods', tone: late ? 'danger' : 'warning', sub: `${refs} · ${fmtMoney(amount)}` };

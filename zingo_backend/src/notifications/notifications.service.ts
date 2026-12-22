@@ -9,6 +9,7 @@ import { Notification, NoteTone } from './notification.entity';
 export interface Actor {
   id?: string | null;
   name?: string | null;
+  role?: Role | string;
 }
 
 /** the signed-in reader */
@@ -85,6 +86,8 @@ export class NotificationsService {
         if (r.audience !== 'distributor') continue;
         r.title = hide(r.title) ?? '';
         r.body = hide(r.body);
+        // nor the login that acted for the manufacturer
+        if (actor?.role === 'Manufacturer') r.actorName = null;
       }
     }
     if (rows.length) await em.save(rows.map((r) => em.create(Notification, r)));
@@ -101,8 +104,12 @@ export class NotificationsService {
 
   async list(user: Reader, limit = 40) {
     const { where, params } = this.scope(user);
+    // notices saved before the login name was left out: hide it for a distributor on reading too
+    const by = user.role === 'Distributor'
+      ? `CASE WHEN EXISTS (SELECT 1 FROM users u WHERE u.id = "actorId" AND u.role = 'Manufacturer') THEN NULL ELSE "actorName" END AS "actorName"`
+      : '"actorName"';
     const rows: (Notification & { read: boolean })[] = await this.db.query(
-      `SELECT id, kind, tone, title, body, link, "refNo", "actorName", "createdAt", ($1 = ANY("readBy")) AS read
+      `SELECT id, kind, tone, title, body, link, "refNo", ${by}, "createdAt", ($1 = ANY("readBy")) AS read
          FROM notifications WHERE ${where} AND ("actorId" IS NULL OR "actorId" <> $1)
         ORDER BY "createdAt" DESC LIMIT ${Math.max(1, Math.min(100, Math.floor(limit)))}`, [user.id, ...params]);
     return { items: rows, unread: await this.unread(user) };

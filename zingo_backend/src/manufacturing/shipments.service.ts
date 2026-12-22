@@ -137,7 +137,7 @@ export class ShipmentsService {
       const to = o.destination === 'Warehouse' ? 'the Zen Foods warehouse' : full.distributor?.name ?? 'the distributor';
       await this.notes.send(em, user,
         { to: { distributorId: o.destination === 'Distributor' ? o.distributorId : null }, kind: 'shipment.dispatched', tone: 'warning', refNo: row.refNo, link: LINK.portal('stock'),
-          title: `${full.manufacturer.name} dispatched ${what} to you`, body: [via, 'Confirm what arrives on Deliveries & stock.'].filter(Boolean).join(' · ') },
+          title: `${what} dispatched to you`, body: [via, 'Confirm what arrives on Deliveries & stock.'].filter(Boolean).join(' · ') },
         { to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'shipment.dispatched', refNo: row.refNo, link: LINK.manufacturing('orders'),
           title: `${full.manufacturer.name} dispatched ${what} to ${to}`, body: via || null },
         { to: { manufacturerId: o.manufacturerId }, kind: 'shipment.dispatched', refNo: row.refNo, link: LINK.factory,
@@ -162,7 +162,7 @@ export class ShipmentsService {
       if (o.status === 'Accepted') {
         const stages = await this.stages(em);
         if (stages.length && o.stage !== stages[stages.length - 1]) {
-          throw new BadRequestException(`${o.manufacturer.name} has not reported ${o.refNo} ready yet${o.stage ? ` (it is at "${o.stage}")` : ''}.`);
+          throw new BadRequestException(`${o.refNo} is not reported ready yet${o.stage ? ` (it is at "${o.stage}")` : ''}.`);
         }
       }
       const collected = dto.collectedBy?.trim();
@@ -290,7 +290,7 @@ export class ShipmentsService {
       const what = loaded.join(', ');
       await this.notes.send(em, user,
         ...(lead.distributorId ? [{ to: { distributorId: lead.distributorId }, kind: 'order.dispatched', tone: 'success' as const, refNo: name, link: LINK.portal('stock'),
-          title: `Order ${name} dispatched from ${lead.manufacturer.name} (${dispatchRef})`,
+          title: `Order ${name} dispatched (${dispatchRef})`,
           body: `${what} · ${via}. The dispatch voucher is on the order; confirm what arrives, or open a dispute for damage.` }] : []),
         { to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'order.dispatched', refNo: name, link: LINK.manufacturing('orders'),
           title: `${lead.manufacturer.name} dispatched order ${name} (${dispatchRef})`, body: `${what} · ${via}` },
@@ -366,7 +366,7 @@ export class ShipmentsService {
         { to: { manufacturerId: lead.manufacturerId }, kind: 'shipment.received', tone, refNo: ref, link: LINK.factory, title, body },
         { to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'shipment.received', tone, refNo: ref, link: LINK.manufacturing('orders'), title, body },
         { to: { distributorId: lead.distributorId }, kind: 'shipment.received', refNo: ref, link: LINK.portal('stock'),
-          title: claims.length ? `Delivery ${ref} received; dispute sent to ${lead.manufacturer.name}` : `Delivery ${ref} received`, body },
+          title: claims.length ? `Delivery ${ref} received; dispute opened` : `Delivery ${ref} received`, body },
       );
       return { dispatchRef: ref, claims: claims.length };
     });

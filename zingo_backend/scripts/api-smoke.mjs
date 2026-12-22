@@ -1788,6 +1788,11 @@ ok('what is on the reader comes first, overdue before the rest', await (async ()
   return k.length > 1 && k.every((n, i) => !i || k[i - 1] <= n);
 })());
 
+// every distributor notice met on the way (the list returns the latest 100), checked further down
+const distNotes = new Map();
+const keepDistNotes = async () => { for (const i of (await nList(T.dist)).items) distNotes.set(i.id, i); };
+await keepDistNotes();
+
 // ── K gaps: a request becomes a production order; the distributor collects from the factory; distributor dispatches ──
 const kDay = nDay;
 const kIncoming = async () => (await call(T.dist, 'GET', '/production-shipments/incoming')).json ?? [];
@@ -1808,6 +1813,10 @@ ok('a request can be accepted as a draft order (the manufacturer is not told yet
 ok('a distributor never sees a draft order coming', !(await kIncoming()).some((o) => o.id === kDraft?.id));
 
 await call(p3Maker, 'POST', `/production-orders/${kMo.id}/accept`, { readyDate: kDay });
+ok('that refusal does not name the manufacturer', await (async () => {
+  const m = JSON.stringify((await call(T.dist, 'POST', '/production-shipments/pickup', { orderId: kMo.id, date: kDay, containers: 1 })).json);
+  return m.includes('not reported ready') && !nMakers.some((n) => m.includes(n));
+})());
 ok('collecting before the manufacturer reports it ready -> 400', (await call(T.dist, 'POST', '/production-shipments/pickup', { orderId: kMo.id, date: kDay, containers: 1 })).status === 400);
 const kStages = (await call(T.owner, 'GET', `/production-orders/profile?manufacturerId=${kMo.manufacturerId}`)).json?.stages ?? [];
 await call(p3Maker, 'POST', `/production-orders/${kMo.id}/stage`, { stage: kStages[kStages.length - 1] });
@@ -1853,6 +1862,7 @@ ok('Viewer cannot dispatch -> 403', (await call(T.audit, 'POST', '/distributor-d
 ok('a dispatch posts nothing to the ledger', !((await call(T.finance, 'GET', '/reports/journal?period=all')).json ?? []).some((l) => l.reference === kD.json.refNo));
 ok('the ledger still balances after pickups and dispatches', (await call(T.owner, 'GET', '/reports/trial-balance')).json?.balanced === true);
 
+await keepDistNotes();
 // ── S direct orders: with no approval step a distributor order goes straight to the manufacturer; privacy of rates ──
 ok('distributor orders need no approval by default', (await call(T.owner, 'PATCH', '/settings', { requestsNeedApproval: false })).status === 200
   && (await call(T.dist, 'GET', '/portal/profile')).json?.requestsNeedApproval === false);
@@ -2234,6 +2244,7 @@ ok('the price list tells what can be ordered, not who makes it', k6Rates.length 
 const k6Claims = (await call(T.dist, 'GET', '/delivery-claims')).json ?? [];
 ok('claims carry their order number and hide the manufacturer', k6Claims.every((c) => c.manufacturer === 'Zen Foods' || c.manufacturer === null) && k6Claims.some((c) => c.orderRef), JSON.stringify(k6Claims.slice(0, 2).map((c) => [c.refNo, c.orderRef, c.manufacturer])));
 
+await keepDistNotes();
 // ── Q (2026-12-18): numbers on the menu and the tabs; orders waiting for the manufacturer are counted ──
 const qB = async (t, look = '') => (await call(t, 'GET', `/notifications/badges${look}`)).json;
 const qN = (b, page, tab) => b?.badges?.tabs?.[page]?.[tab] ?? 0;
@@ -2313,6 +2324,19 @@ ok('the distributor sees the invoice on its order', ((await call(T.dist, 'GET', 
 ok('issuing it again -> 400', (await call(T.sales, 'POST', `/distributor-orders/money/${rRef}/invoice`, { distributorId: rOrder?.distributorId })).status === 400);
 ok('asking again once issued -> 400', (await call(T.dist, 'POST', `/distributor-orders/money/${rRef}/ask-invoice`)).status === 400);
 ok('the Issue invoice item is gone', !(await rPend(T.sales)));
+
+// ── a distributor's notices never name the manufacturer or its login ──
+{
+  await keepDistNotes();
+  const items = [...distNotes.values()];
+  const makers = ((await call(T.owner, 'GET', '/manufacturers')).json ?? []).map((m) => m.name);
+  const logins = ((await call(T.owner, 'GET', '/users')).json ?? []).filter((u) => u.role === 'Manufacturer').map((u) => u.name);
+  const has = (n) => JSON.stringify(items).includes(n);
+  ok('distributor notices cover orders, dispatches and claims', ['request.accepted', 'order.accepted', 'order.rejected', 'order.ready', 'order.dispatched', 'shipment.dispatched', 'delivery-claim.decided'].every((k) => items.some((i) => i.kind === k)), JSON.stringify([...new Set(items.map((i) => i.kind))]));
+  ok('no distributor notice names a manufacturer', makers.length > 0 && !makers.some(has), JSON.stringify(makers.filter(has)));
+  ok('no distributor notice names a manufacturer login', logins.length > 0 && !logins.some(has), JSON.stringify(logins.filter(has)));
+  ok('no distributor notice says the order went to or came from "Zen Foods" in place of the manufacturer', !items.some((i) => /^(Order|Request|Claim|Delivery) .*(sent to|from) Zen Foods|^Zen Foods (dispatched|accepted|rejected|put|could)/.test(i.title)), JSON.stringify(items.map((i) => i.title).filter((t) => /Zen Foods/.test(t))));
+}
 
 // ── L (2026-11-26): platform, logos, super admin, rich text, references, clearing the business data ──
 const lRoot = process.env.ROOT_EMAIL ? (await call(null, 'POST', '/auth/login', { email: process.env.ROOT_EMAIL, password: process.env.ROOT_PASSWORD })).json?.access_token : null;

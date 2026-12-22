@@ -472,8 +472,8 @@ export class ProductionOrdersService implements OnApplicationBootstrap {
       { to: { manufacturerId: o.manufacturerId }, kind, tone, refNo: o.refNo, link: LINK.factory, title, body },
       ...(o.distributorId ? [{ to: { distributorId: o.distributorId }, kind, tone, refNo: o.refNo, link: LINK.portal('stock'),
         title: kind === 'order.accepted' ? `Goods on the way: order ${o.refNo} is in production`
-          : kind === 'order.rejected' ? `${o.manufacturer.name} could not take order ${o.refNo}`
-          : kind === 'order.ready' ? `Order ${o.refNo} is ready: collect it from ${o.manufacturer.name} or wait for dispatch` : title, body }] : []),
+          : kind === 'order.rejected' ? `Order ${o.refNo} could not be taken into production`
+          : kind === 'order.ready' ? `Order ${o.refNo} is ready: collect it or wait for dispatch` : title, body }] : []),
     );
   }
 

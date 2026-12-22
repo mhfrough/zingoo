@@ -495,7 +495,7 @@ export class PortalService {
       const refs = list.map((x) => x.order.refNo).join(', ');
       await this.notes.send(em, user,
         { to: { distributorId: dist.id }, kind: 'request.sent', tone: 'success', refNo: groupRef, link: LINK.portal('stock'),
-          title: `Order ${groupRef} sent to ${maker}`, body: `${what}. You will be told when it is accepted, ready and dispatched.` },
+          title: `Order ${groupRef} sent to production`, body: `${what}. You will be told when it is accepted, ready and dispatched.` },
         { to: { staff: direct ? DIRECT_ORDER_STAFF : TEAM.desk }, kind: 'request.sent', refNo: groupRef, link: LINK.manufacturing('orders'),
           title: `${dist.name} ordered ${what} from ${maker}`,
           body: `${groupRef} became ${refs}. ${direct ? 'No approval needed (Settings): it is with the manufacturer.' : `Accepted by ${user.name}: sent to the manufacturer.`}` },
@@ -592,8 +592,8 @@ export class PortalService {
       await this.audit(em, user, 'Order sent to manufacturer', r.refNo, `${o.refNo} sent to ${full.manufacturer.name}`);
       if (!quiet) await this.notes.send(em, user,
         { to: { distributorId: r.distributorId }, kind: 'request.sent', tone: 'success', refNo: r.refNo, link: LINK.portal('stock'),
-          title: `Order ${r.refNo} sent to ${full.manufacturer.name} as ${o.refNo}`,
-          body: `${what}. You will be told when the manufacturer accepts it, gives a date, and when it is ready and dispatched.` },
+          title: `Order ${r.refNo} sent to production as ${o.refNo}`,
+          body: `${what}. You will be told when it is accepted, gets a date, and when it is ready and dispatched.` },
         { to: { staff: DIRECT_ORDER_STAFF }, kind: 'request.sent', refNo: r.refNo, link: LINK.manufacturing('orders'),
           title: `${r.distributor.name} ordered ${what} from ${full.manufacturer.name}`,
           body: `${r.refNo} became ${o.refNo}. No approval needed (Settings): it is with the manufacturer.` },
@@ -604,7 +604,7 @@ export class PortalService {
     if (!quiet) await this.notes.send(em, user,
       { to: { distributorId: r.distributorId }, kind: 'request.accepted', tone: 'success', refNo: r.refNo, link: LINK.portal('stock'),
         title: `Request ${r.refNo} accepted: production order ${o.refNo}`,
-        body: `${what}${send ? ` ordered from ${full.manufacturer.name}. You will be told when it is accepted, ready and dispatched.` : '. Zen Foods sends it to the manufacturer next.'}` },
+        body: `${what}${send ? ` sent to production. You will be told when it is accepted, ready and dispatched.` : '. Zen Foods sends it to production next.'}` },
       { to: { staff: TEAM.desk }, kind: 'request.accepted', tone: 'success', refNo: r.refNo, link: LINK.manufacturing('orders'),
         title: `Request ${r.refNo} (${r.distributor.name}) accepted into ${o.refNo}`, body: `By ${user.name} · ${what}` },
     );

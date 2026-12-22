@@ -109,7 +109,7 @@ export class DeliveryClaimsService {
         { to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'delivery-claim.filed', tone: 'danger', refNo, link: LINK.manufacturing('orders'),
           title: `Delivery claim ${refNo}: ${s.distributor!.name} · ${s.manufacturer.name}`, body: `${what}. Waiting for ${s.manufacturer.name}.` },
         { to: { distributorId: s.distributorId }, kind: 'delivery-claim.filed', refNo, link: LINK.portal('stock'),
-          title: `Claim ${refNo} sent to ${s.manufacturer.name}`, body: what },
+          title: `Claim ${refNo} sent`, body: what },
       );
       return c;
     }
@@ -135,7 +135,7 @@ export class DeliveryClaimsService {
         const body = `${plural(c.bundles, `${c.kind.toLowerCase()} bundle`)} of ${c.product.sku} · ${c.decisionNote}`;
         await this.notes.send(em, user,
           { to: { distributorId: c.distributorId }, kind: 'delivery-claim.hold', tone: 'warning', refNo: c.refNo, link: LINK.portal('stock'),
-            title: `${c.manufacturer.name} put claim ${c.refNo} on hold`, body },
+            title: `Claim ${c.refNo} put on hold`, body },
           { to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'delivery-claim.hold', tone: 'warning', refNo: c.refNo, link: LINK.manufacturing('orders'),
             title: `Claim ${c.refNo} (${c.distributor.name}) on hold at ${c.manufacturer.name}`, body },
         );
@@ -170,7 +170,7 @@ export class DeliveryClaimsService {
       await this.notes.send(em, user,
         // the credit is valued at the manufacturer's rate: the distributor is told the outcome, not the amount
         { to: { distributorId: c.distributorId }, kind: 'delivery-claim.decided', tone, refNo: c.refNo, link: LINK.portal('stock'),
-          title: `${c.manufacturer.name} ${c.status === 'Rejected' ? 'rejected' : c.resolution === 'Credit' ? 'accepted with a credit' : 'accepted: replacement goods will be sent'} on claim ${c.refNo}`, body },
+          title: `Claim ${c.refNo} ${c.status === 'Rejected' ? 'rejected' : c.resolution === 'Credit' ? 'accepted with a credit' : 'accepted: replacement goods will be sent'}`, body },
         { to: { staff: [...TEAM.manufacturing, 'Distribution', 'Finance'] }, kind: 'delivery-claim.decided', tone, refNo: c.refNo, link: LINK.manufacturing('orders'),
           title: `Claim ${c.refNo} (${c.distributor.name}) ${outcome} by ${c.manufacturer.name}`, body },
         { to: { manufacturerId: c.manufacturerId }, kind: 'delivery-claim.decided', tone, refNo: c.refNo, link: LINK.factory,
@@ -197,7 +197,8 @@ export class DeliveryClaimsService {
     if (!notify) return;
     const title = `${user.name} (${side.toLowerCase()}) on claim ${c.refNo}`;
     const to: Note[] = [];
-    if (side !== 'Distributor') to.push({ to: { distributorId: c.distributorId }, kind: 'delivery-claim.note', refNo: c.refNo, link: LINK.portal('stock'), title, body: text });
+    if (side !== 'Distributor') to.push({ to: { distributorId: c.distributorId }, kind: 'delivery-claim.note', refNo: c.refNo, link: LINK.portal('stock'),
+      title: side === 'Manufacturer' ? `New note on claim ${c.refNo}` : title, body: text });
     if (side !== 'Manufacturer') to.push({ to: { manufacturerId: c.manufacturerId }, kind: 'delivery-claim.note', refNo: c.refNo, link: LINK.factory, title, body: text });
     if (side !== 'Company') to.push({ to: { staff: [...TEAM.manufacturing, 'Distribution'] }, kind: 'delivery-claim.note', refNo: c.refNo, link: LINK.manufacturing('orders'), title, body: text });
     await this.notes.send(em, user, ...to);

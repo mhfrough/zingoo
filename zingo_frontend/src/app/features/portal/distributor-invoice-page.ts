@@ -73,7 +73,8 @@ const css = (rows: number) => {
   html { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #eef1f5; }
   body { margin: 0; padding: 18pt 0; font: 700 9.6pt/12.6pt Calibri, Carlito, 'Segoe UI', Arial, sans-serif; color: #000; }
   .sheet { width: 612pt; min-height: 792pt; margin: 0 auto; padding: 21.6pt 23.4pt 24pt 17.6pt; background: #fff; box-shadow: 0 8pt 24pt rgb(17 24 39 / .12); }
-  .logo { display: block; width: 192.2pt; height: 168.6pt; margin-left: .4pt; }
+  /* 1.25 inch: smaller than on their form, at the client's request (2026-12-23) */
+  .logo { display: block; width: 90pt; height: 90pt; margin-left: .4pt; object-fit: contain; object-position: left center; }
   h1 { margin: 17.3pt 0 0; font-size: 13.92pt; line-height: 16.8pt; text-align: center; color: #8a4b24; }
   .parties { display: grid; grid-template-columns: 259.3pt 103.9pt 130pt 1fr; min-height: 42pt; padding-left: 1pt; border: 1.7pt solid #000; font-size: 10.44pt; line-height: 13.1pt; }
   .parties span { padding-right: 3pt; overflow-wrap: anywhere; }

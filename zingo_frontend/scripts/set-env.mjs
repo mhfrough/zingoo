@@ -6,6 +6,10 @@
  *
  *   API_URL=https://zingo-api.onrender.com/api node scripts/set-env.mjs && npm run build
  *
+ * When the web server answers for the API too, a path on the same site is enough. For the app under /erp/:
+ *
+ *   API_URL=/erp/api node scripts/set-env.mjs && npm run build -- --base-href /erp/
+ *
  * Without API_URL the file is left alone (local development keeps http://localhost:3020/api).
  */
 import { writeFileSync } from 'node:fs';
@@ -16,8 +20,8 @@ if (!url) {
   console.log('API_URL is not set: environment.ts left as it is.');
   process.exit(0);
 }
-if (!/^https?:\/\//.test(url)) {
-  console.error(`API_URL must start with http:// or https:// (got "${url}").`);
+if (!/^(https?:\/\/|\/(?!\/))/.test(url)) {
+  console.error(`API_URL must start with http://, https:// or / (got "${url}").`);
   process.exit(1);
 }
 

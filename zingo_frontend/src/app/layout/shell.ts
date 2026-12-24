@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy, Component, DestroyRef, EnvironmentInjector, computed, effect, inject, signal, viewChild,
 } from '@angular/core';
+import { Location as AppLocation } from '@angular/common';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink, RouterLinkActive,
@@ -31,6 +32,7 @@ export class Shell {
   /** loads the company settings and pick-lists once after sign-in, so every page and form can use them */
   private store = inject(SettingsStore);
   private router = inject(Router);
+  private appLocation = inject(AppLocation);
   /** the platform name and logo, and who is signed in (the sidebar shows both) */
   protected platform = inject(PlatformStore);
   /** the role under the name in the top bar: the root account shows as the super admin */
@@ -145,10 +147,10 @@ export class Shell {
     if (!id) return;
     // remember where the Admin was, so Back to my account returns there
     // a switch from one viewed account to another keeps the Admin's first page
-    try { if (!sessionStorage.getItem('zg-back-to')) sessionStorage.setItem('zg-back-to', location.pathname + location.search); } catch { /* storage blocked: back goes to Settings */ }
+    try { if (!sessionStorage.getItem('zg-back-to')) sessionStorage.setItem('zg-back-to', this.router.url); } catch { /* storage blocked: back goes to Settings */ }
     this.auth.viewAs(id).subscribe({
       // a full reload so every page and store reads with the new login
-      next: (res) => location.assign(homePath(res.user.pages)),
+      next: (res) => this.reloadAt(homePath(res.user.pages)),
       error: (err) => this.toast.error(errorText(err)),
     });
   }
@@ -157,7 +159,12 @@ export class Shell {
     this.auth.backToOwn();
     let back: string | null = null;
     try { back = sessionStorage.getItem('zg-back-to'); sessionStorage.removeItem('zg-back-to'); } catch { /* storage blocked */ }
-    location.assign(back && back.startsWith('/admin/') ? back : '/admin/settings');
+    this.reloadAt(back && back.startsWith('/admin/') ? back : '/admin/settings');
+  }
+
+  /** a full page load of an app path; the app may be served under a folder (/erp/), which the browser needs in the address */
+  private reloadAt(path: string) {
+    location.assign(this.appLocation.prepareExternalUrl(path));
   }
 
   private rowFocus = inject(RowFocus);

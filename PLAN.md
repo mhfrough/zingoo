@@ -284,6 +284,7 @@ Everything runs on Render from `render.yaml` (a Blueprint named `zingoo`, repo `
 - Free plan: the database expires after 30 days and the API sleeps when idle (first request about 30 to 50 seconds).
 - The web app is built with `API_URL` (see `zingo_frontend/scripts/set-env.mjs`); if Render ever gives a service another address, change `API_URL` on `zingo-web` and `CORS_ORIGIN` on `zingo-api`.
 - Before real customer data: move from `DB_SYNC` to migrations, and move off the free database.
+- The app can also run under a folder of a site, for example `mamzfoods.com/erp` with the API at `/erp/api`: `API_URL=/erp/api node scripts/set-env.mjs && npm run build -- --base-href /erp/`. The web server serves the build under `/erp/` (unknown pages fall back to its `index.html`) and passes `/erp/api/` to the API's `/api/`. Without `--base-href` the build is for the site root, as on Render.
 
 ---
 

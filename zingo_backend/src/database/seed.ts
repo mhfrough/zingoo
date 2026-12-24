@@ -21,13 +21,10 @@ import { DistInvoicesService } from '../manufacturing/dist-invoices.service';
 import { ExportsService } from '../exports/exports.service';
 import { PortalRequest } from '../portal/portal.entities';
 import { ReportsService } from '../reports/reports.service';
-import { Account, Category, ContainerType, Currency } from '../setup/setup.entities';
-import {
-  CONTAINER_TYPES, COST_CENTERS, CURRENCIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, STARTER_ACCOUNTS,
-} from '../setup/setup.constants';
 import { SettingsService } from '../setup/setup.service';
 import { UsersService } from '../users/users.service';
 import * as data from './seed-data';
+import { loadStarterSetup } from './setup-data';
 
 const SYSTEM = { id: null, seat: 'Both' };
 
@@ -51,15 +48,7 @@ async function run() {
 
     // ── setup ──
     await app.get(SettingsService).get();
-    await db.getRepository(Currency).save(CURRENCIES);
-    await db.getRepository(ContainerType).save(CONTAINER_TYPES);
-    await db.getRepository(Account).save(STARTER_ACCOUNTS.map(([code, name, type]) => ({ code, name, type, active: true })));
-    const cats = db.getRepository(Category);
-    await cats.save([
-      ...Object.entries(COST_CENTERS).map(([name, budget]) => cats.create({ kind: 'COST_CENTER', name, budget })),
-      ...INCOME_CATEGORIES.map((name) => cats.create({ kind: 'INCOME', name, budget: 0 })),
-      ...EXPENSE_CATEGORIES.map((name) => cats.create({ kind: 'EXPENSE', name, budget: 0 })),
-    ]);
+    await loadStarterSetup(db);
 
     // ── masters ──
     const id: Record<string, string> = {};

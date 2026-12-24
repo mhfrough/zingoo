@@ -31,7 +31,7 @@ zingo/
 | `ledger` | `ledger_entries` (journal lines), `PostingService` (documents -> journal), manual vouchers table |
 | `exports`, `portal` | tables only for now (phases 5 and 7) |
 | `reports` | dashboard, stock, income statement, trial balance, cash book, journal, receivables, payables, budgets, alerts |
-| `database` | `seed-data.ts` (the client's sample data), `seed.ts`, `reset.ts` |
+| `database` | `seed-data.ts` (the client's sample data), `seed.ts`, `reset.ts`, `setup.ts` + `setup-data.ts` (a new database without sample data) |
 | `common` | enums, base entities, `CrudService`, `CrudController`, reference numbers |
 
 ## How posting works
@@ -76,6 +76,7 @@ Users also have a signing seat: `A`, `B`, `Both` or `None`.
 cd zingo_backend
 # .env: set DB_PASSWORD, create an empty database named in DB_DATABASE
 npm run seed:fresh     # wipes the schema, creates tables, loads the client's data, checks it against the prototype
+npm run db:setup       # instead of seed:fresh, for real use: tables, starting setup and root account, no sample data
 npm run start:dev      # API on http://localhost:3020/api   (Swagger: /api/docs)
 npm run test:api       # 54 rule checks (changes data; run seed:fresh afterwards)
 
